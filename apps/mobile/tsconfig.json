@@ -12,6 +12,9 @@
     },
     "customConditions": [
       "@isorail/source"
+    ],
+    "types": [
+      "jest"
     ]
   },
   "include": [

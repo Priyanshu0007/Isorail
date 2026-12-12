@@ -1,5 +1,1 @@
-import { MapScreen } from '@/screens/map';
-
-export default function MapRoute() {
-  return <MapScreen />;
-}
+export { default } from '@/screens/Map';
