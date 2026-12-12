@@ -1,0 +1,20 @@
+{
+  "name": "isorail",
+  "private": true,
+  "packageManager": "pnpm@11.13.1",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "dev:api": "turbo run dev --filter=@isorail/api",
+    "dev:mobile": "pnpm --filter @isorail/mobile start",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test"
+  },
+  "devDependencies": {
+    "turbo": "^2.11.14",
+    "typescript": "~6.0.3"
+  }
+}

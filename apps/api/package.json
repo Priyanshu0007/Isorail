@@ -1,0 +1,27 @@
+{
+  "name": "@isorail/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --conditions=@isorail/source src/dev.ts",
+    "start": "tsx src/dev.ts",
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@hono/zod-validator": "^0.9.1",
+    "@isorail/data": "workspace:*",
+    "@isorail/shared": "workspace:*",
+    "hono": "^5.0.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@hono/node-server": "^2.1.11",
+    "@types/node": "^24",
+    "tsx": "^4.23.15",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}
