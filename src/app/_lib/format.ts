@@ -1,0 +1,42 @@
+/** 1432 → "24 min", 4232 → "1 h 11 min" */
+export function formatDuration(seconds: number): string {
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  if (minutes < 60) return `${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m === 0 ? `${h} h` : `${h} h ${m} min`;
+}
+
+/** 11600 → "11.6 km", 640 → "640 m" */
+export function formatDistance(metres: number): string {
+  if (metres < 1000) return `${Math.round(metres / 10) * 10} m`;
+  return `${(metres / 1000).toFixed(metres < 10_000 ? 1 : 0)} km`;
+}
+
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** Black or white, whichever has more contrast on a line colour. */
+export function inkOn(hex: string): string {
+  const n = Number.parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  return luminance > 0.179 ? "#111418" : "#ffffff";
+}
+
+/** The lines serving a station, one per badge code (a branch shares its trunk's badge). */
+export function linesOf<L extends { id: string; code: string }>(
+  station: { platforms: { lineId: string }[] },
+  linesById: Map<string, L>,
+): L[] {
+  const byCode = new Map<string, L>();
+  for (const { lineId } of station.platforms) {
+    const line = linesById.get(lineId);
+    if (line && !byCode.has(line.code)) byCode.set(line.code, line);
+  }
+  return [...byCode.values()];
+}

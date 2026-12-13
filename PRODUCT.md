@@ -1,0 +1,54 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+## Users
+
+Daily Delhi NCR metro commuters who already know the network. They open Isorail on a phone, usually on the way to a station, to get the quickest route, the fare and where to change, at a glance.
+
+## Product Purpose
+
+A Delhi Metro journey planner: pick a starting station and a destination, see the route on a real map of the city, with lines, interchanges, travel time and fare. Success is a commuter getting from "where am I going" to "which train, which direction, where to change" in seconds.
+
+## Positioning
+
+Map-first, like Google Maps: the network is drawn on the real city map rather than on DMRC's schematic, and the route is planned from a bundled network dataset, so it keeps working when DMRC's own site does not.
+
+## Operating Context
+
+- Mostly phones, often outdoors or on the move; one-handed use matters.
+- Riders repeat the same few journeys and know station names, so fast search by partial name or DMRC station code matters more than explanation.
+
+## Capabilities and Constraints
+
+- Network data covers 14 Delhi Metro lines and branches with station coordinates, imported from DMRC on 2026-12-13 (`src/lib/metro/data/delhi-dmrc.ts`).
+- All data reaches the browser through the app's own REST API under `/api`; the UI never calls DMRC directly.
+- Route modes: fastest, and fewest interchanges.
+- DMRC's backend (`backend.delhimetrorail.com`) is undocumented and behind Cloudflare, which often blocks server requests. When it answers, fare, time and platform are official. When it does not, time comes from the bundled network and fare from DMRC's distance fare slabs, and both are labelled "estimated".
+- Live line status is only available while DMRC answers.
+
+## Brand Commitments
+
+- The interface follows Google Maps conventions: a full-screen map with a floating search card in the top-left corner holding the starting and destination stations.
+- Line colours are DMRC's official line colours.
+
+## Evidence on Hand
+
+- Real station names, codes, coordinates and line orders from the DMRC import.
+- No user counts, testimonials or press exist; do not invent them.
+
+## Product Principles
+
+1. The map is the interface; panels float over it and never replace it.
+2. Answer first: route, time, fare and changes before any secondary detail.
+3. Be honest about data: anything estimated is labelled as estimated.
+4. Fewer taps for repeat journeys: search, swap and shareable URLs.
+
+## Accessibility & Inclusion
+
+- Keyboard-operable station search (combobox semantics) and readable contrast on every map overlay.
+- Never encode a line by colour alone: always pair the colour with its name or code.
