@@ -3,8 +3,8 @@
 import { LoaderCircle, LocateFixed, X } from "lucide-react";
 import { useId, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
-import { cx } from "@/app/_lib/cx";
-import { linesOf } from "@/app/_lib/format";
+import { cx } from "@/lib/cx";
+import { linesOf } from "@/lib/format";
 import { searchStations } from "@/lib/metro/search";
 import type { Line, Station } from "@/lib/metro/types";
 
@@ -21,6 +21,8 @@ interface StationFieldProps {
   onLocate?: () => Promise<void>;
   inputRef?: RefObject<HTMLInputElement | null>;
   loading?: boolean;
+  /** `box` is the map's filled input; `line` is the landing page's labelled, underlined row. */
+  look?: "box" | "line";
 }
 
 type Option = { kind: "locate" } | { kind: "station"; station: Station };
@@ -35,6 +37,7 @@ export function StationField({
   onLocate,
   inputRef,
   loading,
+  look = "box",
 }: StationFieldProps) {
   const listId = useId();
   const ownRef = useRef<HTMLInputElement>(null);
@@ -98,10 +101,20 @@ export function StationField({
 
   return (
     <div className="relative min-w-0 flex-1">
-      <label className="sr-only" htmlFor={`${listId}-input`}>
-        {label}
-      </label>
-      <div className="flex h-11 items-center rounded-xl bg-surface-2 transition-colors focus-within:bg-surface focus-within:ring-2 focus-within:ring-accent">
+      <div
+        className={cx(
+          "flex items-center transition-colors",
+          look === "box"
+            ? "h-11 rounded-xl bg-surface-2 focus-within:bg-surface focus-within:ring-2 focus-within:ring-accent"
+            : "h-14 border-b-[3px] border-ink focus-within:border-accent",
+        )}
+      >
+        <label
+          className={look === "box" ? "sr-only" : "w-12 shrink-0 text-[17px] text-ink-2 sm:w-14"}
+          htmlFor={`${listId}-input`}
+        >
+          {label}
+        </label>
         <input
           ref={input}
           id={`${listId}-input`}
@@ -113,7 +126,11 @@ export function StationField({
           autoComplete="off"
           spellCheck={false}
           enterKeyHint="search"
-          className="h-full min-w-0 flex-1 bg-transparent px-3 text-[15px] text-ink outline-none placeholder:text-ink-3 focus-visible:outline-none"
+          className={cx(
+            "h-full min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-3 focus-visible:outline-none",
+            // 16px or more on phones, or iOS zooms the page in on focus.
+            look === "box" ? "px-3 text-base md:text-[15px]" : "text-ellipsis font-display text-[21px] font-semibold max-[22.5rem]:text-lg",
+          )}
           placeholder={loading ? "Loading stations…" : placeholder}
           disabled={loading}
           value={text}
@@ -132,8 +149,8 @@ export function StationField({
         {selected && !open && (
           <button
             type="button"
-            className="mr-1 grid size-9 shrink-0 place-items-center rounded-lg text-ink-3 hover:bg-surface-3 hover:text-ink"
-            aria-label={`Clear ${label.toLowerCase()}`}
+            className="mr-1 grid size-9 shrink-0 place-items-center rounded-lg text-ink-3 pointer-coarse:size-11 hover:bg-surface-3 hover:text-ink"
+            aria-label={`Clear “${label}”`}
             onClick={() => onChange(null)}
           >
             <X className="size-4" strokeWidth={2.25} />
@@ -190,7 +207,12 @@ function StationOption({ station, linesById }: { station: Station; linesById: Ma
   const lines = linesOf(station, linesById);
   return (
     <>
-      <span className="min-w-0 flex-1 truncate text-[15px] text-ink">{station.name}</span>
+      <span className="min-w-0 flex-1 truncate text-[15px] text-ink">
+        {station.name}
+        {station.area && !station.name.includes(station.area) && (
+          <span className="ml-2 text-[13px] text-ink-2">{station.area}</span>
+        )}
+      </span>
       <span className="flex shrink-0 gap-1">
         {lines.map((line) => (
           <LineBadge key={line.id} line={line} />

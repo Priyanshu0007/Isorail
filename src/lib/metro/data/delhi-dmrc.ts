@@ -1,5 +1,7 @@
 // Imported from the DMRC API on 2026-12-13 (backend.delhimetrorail.com).
 // Station order, codes and coordinates are DMRC's; ids are our own slugs.
+// Rapid Metro's one-way loop (`loopsBackTo`) isn't in the import. It was added by hand from the
+// routes DMRC's planner gives, so put it back after a new import.
 import type { NetworkSource } from "../types";
 
 export const delhiDmrc = {
@@ -18,7 +20,7 @@ export const delhiDmrc = {
     {"id":"magenta-extension","code":"ML","name":"Magenta Line (Extension)","color":"#F300F3","stationIds":["majlis-park","bhalaswa","haiderpur-badli-mor","north-pitampura","prashant-vihar","madhuban-chowk","deepali-chowk"],"isLoop":false},
     {"id":"grey","code":"GY","name":"Grey Line","color":"#808080","stationIds":["dwarka-kakrola","nangli","najafgarh","dhansa-bus-stand"],"isLoop":false},
     {"id":"airport-express","code":"AE","name":"Airport Express","color":"#F46808","stationIds":["new-delhi","shivaji-stadium","dhaula-kuan","delhi-aerocity","airport","dwarka-sector-21","yashobhoomi-dwarka-sector-25"],"isLoop":false},
-    {"id":"rapid-metro","code":"RM","name":"Rapid Metro Gurugram","color":"#015B97","stationIds":["sector-55-56","sector-54-chowk","sector-53-54","sector-42-43","phase-1","sikanderpur","phase-2","belvedere-towers","cyber-city","moulsari-avenue","phase-3"],"isLoop":false},
+    {"id":"rapid-metro","code":"RM","name":"Rapid Metro Gurugram","color":"#015B97","stationIds":["sector-55-56","sector-54-chowk","sector-53-54","sector-42-43","phase-1","sikanderpur","phase-2","belvedere-towers","cyber-city","moulsari-avenue","phase-3"],"isLoop":false,"loopsBackTo":"phase-2"},
   ],
   stations: [
     {"id":"shaheed-sthal","code":"NBAA","name":"Shaheed Sthal (New Bus Adda)","location":{"lat":28.6705,"lng":77.4158},"platforms":[{"lineId":"red","level":"elevated","elevationM":12}]},
@@ -276,4 +278,4 @@ export const delhiDmrc = {
     {"id":"moulsari-avenue","code":"MAL","name":"Moulsari Avenue","location":{"lat":28.4997,"lng":77.0939},"platforms":[{"lineId":"rapid-metro","level":"elevated","elevationM":12}]},
     {"id":"phase-3","code":"DL3","name":"Phase - 3","location":{"lat":28.4925,"lng":77.0919},"platforms":[{"lineId":"rapid-metro","level":"elevated","elevationM":12}]},
   ],
-} satisfies NetworkSource;
+} satisfies Omit<NetworkSource, "walks">;

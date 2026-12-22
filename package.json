@@ -19,6 +19,7 @@
     "react-dom": "19.3.1",
     "server-only": "^0.0.1",
     "typegpu": "^0.12.12",
+    "wgpu-matrix": "^3.4.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {

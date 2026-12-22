@@ -1,13 +1,14 @@
 "use client";
 
-import { ChevronDown, CircleCheck, Info, RotateCw } from "lucide-react";
+import { ChevronDown, CircleCheck, Footprints, Info, RotateCw } from "lucide-react";
 import { Fragment, useState } from "react";
 
-import { cx } from "@/app/_lib/cx";
-import { formatDistance, formatDuration, plural } from "@/app/_lib/format";
-import type { Journey, JourneyLeg, Line, Station } from "@/lib/metro/types";
+import { cx } from "@/lib/cx";
+import { formatDistance, formatDuration, plural } from "@/lib/format";
+import { changeSeconds, journeyParts, type JourneyPart } from "@/lib/metro/journey-parts";
+import type { Journey, JourneyLeg, JourneyWalk, Line, Station } from "@/lib/metro/types";
 
-import { LineBadge } from "./LineBadge";
+import { LineBadge } from "@/components/LineBadge";
 
 interface JourneyDetailsProps {
   journey: Journey;
@@ -17,7 +18,10 @@ interface JourneyDetailsProps {
 
 /** The answer, first: time, fare, stops and changes, plus where the numbers came from. */
 export function JourneySummary({ journey }: { journey: Journey }) {
-  const official = journey.source === "dmrc";
+  if (journey.legs.length === 0) return <WalkSummary walk={journey.walks[0]!} />;
+  const official = journey.source === "official";
+  const tickets = journey.fare?.tickets ?? [];
+  const operators = tickets.map((t) => t.operator).join(" and ");
   return (
     <div className="px-5 pt-4 pb-3">
       <div className="flex items-baseline justify-between gap-4">
@@ -40,12 +44,17 @@ export function JourneySummary({ journey }: { journey: Journey }) {
           ) : (
             <Info className="size-3.5" strokeWidth={2.25} />
           )}
-          {official ? "DMRC fare and time" : "Estimated time and fare"}
+          {official ? `${operators} ${tickets.length > 1 ? "fares" : "fare"} and time` : "Estimated time and fare"}
         </p>
       </div>
+      {tickets.length > 1 && (
+        <p className="mt-2 text-[13px] text-ink tabular-nums">
+          Two tickets: {tickets.map((t) => `₹${t.amount} for ${t.operator}`).join(", ")}
+        </p>
+      )}
       {!official && (
         <p className="mt-2 text-[12px] leading-snug text-ink-3">
-          DMRC’s planner didn’t answer, so this is planned from the network map
+          DMRC’s planner didn’t answer, so {tickets.length > 1 ? "its part" : "this"} is planned from the network map
           {journey.fare === null ? "; Airport Express fares can’t be estimated." : "."}
         </p>
       )}
@@ -53,42 +62,59 @@ export function JourneySummary({ journey }: { journey: Journey }) {
   );
 }
 
+/** Two stations so close that there is no train to take. */
+function WalkSummary({ walk }: { walk: JourneyWalk }) {
+  return (
+    <div className="px-5 pt-4 pb-3">
+      <p className="text-[26px] leading-none font-semibold tracking-[-0.02em] text-ink tabular-nums">
+        {formatDuration(walk.durationS)}
+      </p>
+      <p className="mt-2 text-[13px] text-ink-2 tabular-nums">
+        {formatDistance(walk.distanceM)} on foot by the {walk.via}. No train or ticket needed.
+      </p>
+    </div>
+  );
+}
+
 type Row =
-  | { kind: "node"; stationId: string; role: "start" | "change" | "end"; in?: string; out?: string; nextLine?: Line }
+  | { kind: "node"; stationId: string; note?: string; in?: string; out?: string }
+  | { kind: "walk"; walk: JourneyWalk }
   | { kind: "ride"; leg: JourneyLeg; line: Line; index: number }
   | { kind: "stop"; stationId: string; color: string };
 
 /** Step-by-step directions on a rail drawn in each line's colour. */
 export function JourneySteps({ journey, linesById, stationsById }: JourneyDetailsProps) {
   const [openLegs, setOpenLegs] = useState<Set<number>>(new Set());
-  const legsTime = journey.legs.reduce((s, l) => s + l.durationS, 0);
-  const changeS = journey.interchanges > 0 ? Math.max(60, (journey.durationS - legsTime) / journey.interchanges) : 0;
+  const changeS = changeSeconds(journey);
+  const parts = journeyParts(journey);
+  const lineOf = (leg: JourneyLeg) => linesById.get(leg.lineId)!;
+  const colorOf = (part: JourneyPart | undefined) => (part?.kind === "ride" ? lineOf(part).color : undefined);
 
   const rows: Row[] = [];
-  journey.legs.forEach((leg, i) => {
-    const line = linesById.get(leg.lineId)!;
-    const prev = journey.legs[i - 1];
-    rows.push({
-      kind: "node",
-      stationId: leg.stationIds[0]!,
-      role: i === 0 ? "start" : "change",
-      in: prev ? linesById.get(prev.lineId)?.color : undefined,
-      out: line.color,
-      nextLine: i === 0 ? undefined : line,
-    });
-    rows.push({ kind: "ride", leg, line, index: i });
+  parts.forEach((part, i) => {
+    const prev = parts[i - 1];
+    let note: string | undefined;
+    if (prev && part.kind === "ride") {
+      const { name } = lineOf(part);
+      note =
+        prev.kind === "ride"
+          ? `Change to ${name} · about ${formatDuration(changeS)}`
+          : `Board ${name}${prev.waitS > 0 ? ` · about ${formatDuration(prev.waitS)} wait` : ""}`;
+    }
+    rows.push({ kind: "node", stationId: part.stationIds[0]!, note, in: colorOf(prev), out: colorOf(part) });
+    if (part.kind === "walk") {
+      rows.push({ kind: "walk", walk: part });
+      return;
+    }
+    const line = lineOf(part);
+    rows.push({ kind: "ride", leg: part, line, index: i });
     if (openLegs.has(i)) {
-      for (const id of leg.stationIds.slice(1, -1)) rows.push({ kind: "stop", stationId: id, color: line.color });
+      for (const id of part.stationIds.slice(1, -1)) rows.push({ kind: "stop", stationId: id, color: line.color });
     }
   });
-  const last = journey.legs.at(-1);
+  const last = parts.at(-1);
   if (last) {
-    rows.push({
-      kind: "node",
-      stationId: last.stationIds.at(-1)!,
-      role: "end",
-      in: linesById.get(last.lineId)?.color,
-    });
+    rows.push({ kind: "node", stationId: last.stationIds.at(-1)!, note: "Destination", in: colorOf(last) });
   }
 
   const toggle = (i: number) =>
@@ -107,15 +133,24 @@ export function JourneySteps({ journey, linesById, stationsById }: JourneyDetail
         <Fragment key={i}>
           {row.kind === "node" && (
             <li className="grid grid-cols-[2rem_1fr] gap-x-3">
-              <Rail top={row.in} bottom={row.out} node={row.role === "change" ? "change" : "end"} />
+              <Rail top={row.in} bottom={row.out} node="station" />
               <div className="py-2.5">
                 <p className="text-[15px] leading-5 font-semibold text-ink">{nameOf(row.stationId)}</p>
-                {row.role === "change" && row.nextLine && (
-                  <p className="mt-0.5 text-[13px] text-ink-2">
-                    Change to {row.nextLine.name} · about {formatDuration(changeS)}
-                  </p>
-                )}
-                {row.role === "end" && <p className="mt-0.5 text-[13px] text-ink-2">Destination</p>}
+                {row.note && <p className="mt-0.5 text-[13px] text-ink-2">{row.note}</p>}
+              </div>
+            </li>
+          )}
+          {row.kind === "walk" && (
+            <li className="grid grid-cols-[2rem_1fr] gap-x-3">
+              <WalkRail />
+              <div className="py-2">
+                <p className="flex items-center gap-2 text-[14px] font-medium text-ink">
+                  <Footprints aria-hidden="true" className="size-4 shrink-0 text-ink-2" strokeWidth={2} />
+                  Walk to {nameOf(row.walk.toStationId)}
+                </p>
+                <p className="mt-1 text-[13px] text-ink-2 tabular-nums">
+                  {formatDistance(row.walk.distanceM)} by the {row.walk.via} · about {formatDuration(row.walk.durationS)}
+                </p>
               </div>
             </li>
           )}
@@ -163,23 +198,28 @@ export function JourneySteps({ journey, linesById, stationsById }: JourneyDetail
   );
 }
 
+function RailTrack({ color, className }: { color: string; className: string }) {
+  return <span className={cx("absolute left-1/2 w-1.5 -translate-x-1/2", className)} style={{ backgroundColor: color }} />;
+}
+
+/** A walk's stretch of the rail. It reaches into the cells around it, so its dots run evenly from ring to ring. */
+function WalkRail() {
+  return (
+    <div aria-hidden="true" className="relative">
+      <span className="absolute -inset-y-2.5 left-1/2 -translate-x-1/2 border-l-4 border-dotted border-ink-3" />
+    </div>
+  );
+}
+
 /** One cell of the route rail: the incoming and outgoing line colour, with an optional stop. */
-function Rail({ top, bottom, node }: { top?: string; bottom?: string; node?: "end" | "change" | "stop" }) {
+function Rail({ top, bottom, node }: { top?: string; bottom?: string; node?: "station" | "stop" }) {
   const nodeY = node === "stop" ? "top-1/2" : "top-[1.25rem]";
   return (
     <div aria-hidden="true" className="relative">
       {top && (
-        <span
-          className={cx("absolute left-1/2 w-1.5 -translate-x-1/2", node ? `top-0 ${node === "stop" ? "h-1/2" : "h-[1.25rem]"}` : "inset-y-0")}
-          style={{ backgroundColor: top }}
-        />
+        <RailTrack color={top} className={node ? `top-0 ${node === "stop" ? "h-1/2" : "h-[1.25rem]"}` : "inset-y-0"} />
       )}
-      {bottom && node && (
-        <span
-          className={cx("absolute bottom-0 left-1/2 w-1.5 -translate-x-1/2", nodeY)}
-          style={{ backgroundColor: bottom }}
-        />
-      )}
+      {bottom && node && <RailTrack color={bottom} className={cx("bottom-0", nodeY)} />}
       {node && (
         <span
           className={cx(

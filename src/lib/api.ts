@@ -5,6 +5,7 @@ import type {
   NearbyStation,
   NetworkResponse,
   NetworkStatus,
+  PlacesResponse,
   RouteMode,
 } from "@/lib/metro/types";
 
@@ -33,6 +34,8 @@ export const api = {
   network: (signal?: AbortSignal) => getJson<NetworkResponse>("/api/network", signal),
 
   status: (signal?: AbortSignal) => getJson<NetworkStatus>("/api/status", signal),
+
+  places: async (signal?: AbortSignal) => (await getJson<PlacesResponse>("/api/places", signal)).places,
 
   journey: async (from: string, to: string, mode: RouteMode, signal?: AbortSignal) => {
     const params = new URLSearchParams({ from, to, mode });

@@ -1,4 +1,4 @@
-import { inkOn } from "@/app/_lib/format";
+import { inkOn } from "@/lib/format";
 import type { Line } from "@/lib/metro/types";
 
 /** A line's code on its own colour. The full name goes to assistive tech. */

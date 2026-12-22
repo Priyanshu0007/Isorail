@@ -14,9 +14,14 @@ Daily Delhi NCR metro commuters who already know the network. They open Isorail 
 
 A Delhi Metro journey planner: pick a starting station and a destination, see the route on a real map of the city, with lines, interchanges, travel time and fare. Success is a commuter getting from "where am I going" to "which train, which direction, where to change" in seconds.
 
+## Screens
+
+- `/` is the landing page. It says what Isorail is, lets a visitor plan a trip on a line diagram, and links to the map.
+- `/map` is the journey planner, on the city map, on a line diagram (`view=diagram`) or on a 3D model of that diagram (`view=3d`, only in browsers with WebGPU). Its address also holds the trip (`from`, `to`, `mode`) or an open line (`line`), so any view can be shared. Old links to `/?from=…&to=…` redirect here.
+
 ## Positioning
 
-Map-first, like Google Maps: the network is drawn on the real city map rather than on DMRC's schematic, and the route is planned from a bundled network dataset, so it keeps working when DMRC's own site does not.
+Map-first, like Google Maps: the network is drawn on the real city map (a line diagram is one tap away), and the route is planned from a bundled network dataset, so it keeps working when DMRC's own site does not.
 
 ## Operating Context
 
@@ -25,16 +30,19 @@ Map-first, like Google Maps: the network is drawn on the real city map rather th
 
 ## Capabilities and Constraints
 
-- Network data covers 14 Delhi Metro lines and branches with station coordinates, imported from DMRC on 2026-12-13 (`src/lib/metro/data/delhi-dmrc.ts`).
+- Network data covers 14 Delhi Metro lines and branches with station coordinates, imported from DMRC on 2026-12-13 (`src/lib/metro/data/delhi-dmrc.ts`), and the Noida Metro's Aqua Line to Greater Noida (`src/lib/metro/data/nmrc-aqua.ts`): 15 lines and branches, 275 stations.
+- The Aqua Line is run by NMRC, not DMRC, and needs its own ticket. Its fares and run times are NMRC's published tables. Riders reach it by a 400 m walk between Sector 52 (Blue) and Sector 51 (Aqua). Its Greater Noida West extension is approved but not open, so it is left out.
 - All data reaches the browser through the app's own REST API under `/api`; the UI never calls DMRC directly.
 - Route modes: fastest, and fewest interchanges.
 - DMRC's backend (`backend.delhimetrorail.com`) is undocumented and behind Cloudflare, which often blocks server requests. When it answers, fare, time and platform are official. When it does not, time comes from the bundled network and fare from DMRC's distance fare slabs, and both are labelled "estimated".
-- Live line status is only available while DMRC answers.
+- 56 public places (`src/lib/metro/data/places.ts`, `GET /api/places`) show in the 3D view, with coordinates from Wikipedia and OpenStreetMap. Distances to stations are straight lines, not walks.
+- Live line status is only available while DMRC answers, and never covers the Aqua Line.
 
 ## Brand Commitments
 
-- The interface follows Google Maps conventions: a full-screen map with a floating search card in the top-left corner holding the starting and destination stations.
-- Line colours are DMRC's official line colours.
+- The planner at `/map` follows Google Maps conventions: a full-screen map with a floating search card in the top-left corner holding the starting and destination stations.
+- The landing page follows station signage and shows a line diagram, not the city map. It works on phones first.
+- Line colours are DMRC's official line colours. The Aqua Line's is a deeper aqua than NMRC's own, so it can be read on white.
 
 ## Evidence on Hand
 
@@ -43,7 +51,7 @@ Map-first, like Google Maps: the network is drawn on the real city map rather th
 
 ## Product Principles
 
-1. The map is the interface; panels float over it and never replace it.
+1. In the planner, the map is the interface; panels float over it and never replace it.
 2. Answer first: route, time, fare and changes before any secondary detail.
 3. Be honest about data: anything estimated is labelled as estimated.
 4. Fewer taps for repeat journeys: search, swap and shareable URLs.

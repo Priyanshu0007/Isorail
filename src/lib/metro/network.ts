@@ -1,7 +1,9 @@
 import "server-only";
 
 import { delhiDmrc } from "./data/delhi-dmrc";
+import { nmrcAqua } from "./data/nmrc-aqua";
 import { boundsOf, haversineM } from "./geo";
+import { runningOrder } from "./running-order";
 import type {
   LineSummary,
   NetworkMap,
@@ -40,6 +42,8 @@ export function buildNetworkMap(source: NetworkSource): NetworkMap {
       else if (!station.platforms.some((p) => p.lineId === line.id))
         problems.push(`station ${stationId} has no platform for line ${line.id}`);
     }
+    if (line.loopsBackTo && !line.stationIds.includes(line.loopsBackTo))
+      problems.push(`line ${line.id} loops back to ${line.loopsBackTo}, which is not on it`);
   }
   for (const station of source.stations) {
     for (const platform of station.platforms) {
@@ -49,13 +53,24 @@ export function buildNetworkMap(source: NetworkSource): NetworkMap {
         problems.push(`station ${station.id} is not on line ${line.id}'s station list`);
     }
   }
+  for (const { fromStationId, toStationId } of source.walks) {
+    for (const id of [fromStationId, toStationId])
+      if (!stationsById.has(id)) problems.push(`a walk names unknown station ${id}`);
+  }
+  for (const [lineId, times] of Object.entries(source.runTimesS ?? {})) {
+    const line = linesById.get(lineId);
+    if (!line) problems.push(`run times for unknown line ${lineId}`);
+    else if (times.length !== runningOrder(line).length - 1)
+      problems.push(`line ${lineId} has ${times.length} run times for ${line.stationIds.length} stations`);
+  }
   if (problems.length > 0) {
     throw new Error(`Invalid network "${source.network.id}":\n- ${problems.join("\n- ")}`);
   }
 
   const segments: Segment[] = [];
   for (const line of source.lines) {
-    const ids = line.isLoop ? [...line.stationIds, line.stationIds[0]!] : line.stationIds;
+    const ids = runningOrder(line);
+    const oneWayFrom = line.loopsBackTo ? ids.indexOf(line.loopsBackTo) : Infinity;
     for (let i = 0; i < ids.length - 1; i++) {
       const from = stationsById.get(ids[i]!)!;
       const to = stationsById.get(ids[i + 1]!)!;
@@ -66,7 +81,8 @@ export function buildNetworkMap(source: NetworkSource): NetworkMap {
         fromStationId: from.id,
         toStationId: to.id,
         distanceM,
-        durationS: Math.round(distanceM / RUN_SPEED_MPS) + DWELL_S,
+        durationS: source.runTimesS?.[line.id]?.[i] ?? Math.round(distanceM / RUN_SPEED_MPS) + DWELL_S,
+        oneWay: i >= oneWayFrom,
       });
     }
   }
@@ -76,9 +92,14 @@ export function buildNetworkMap(source: NetworkSource): NetworkMap {
 
 let cached: NetworkMap | undefined;
 
-/** The Delhi Metro network, built once per server process. */
+/** The Delhi Metro and the Noida Metro's Aqua Line as one network, built once per server process. */
 export function getNetwork(): NetworkMap {
-  cached ??= buildNetworkMap(delhiDmrc);
+  cached ??= buildNetworkMap({
+    ...nmrcAqua,
+    network: delhiDmrc.network,
+    lines: [...delhiDmrc.lines, ...nmrcAqua.lines],
+    stations: [...delhiDmrc.stations, ...nmrcAqua.stations],
+  });
   return cached;
 }
 
@@ -92,6 +113,7 @@ export function toStationSummary(station: Station): StationSummary {
     id: station.id,
     code: station.code ?? null,
     name: station.name,
+    area: station.area ?? null,
     location: station.location,
     lineIds,
     isInterchange: lineIds.length > 1,
