@@ -1,8 +1,9 @@
-// The Delhi Metro as a diagram. Interchanges, ends and bends are placed by hand on a
+// The network as a diagram. Interchanges, ends and bends are placed by hand on a
 // grid of horizontals, verticals and 45° diagonals; every other station is spaced
 // evenly along its line, so the diagram always holds the whole network.
 import { runningOrder } from "@/lib/metro/running-order";
-import type { Journey, Line } from "@/lib/metro/types";
+import { journeyParts } from "@/lib/metro/journey-parts";
+import type { Journey, Line, WalkLink } from "@/lib/metro/types";
 
 export type Pt = [x: number, y: number];
 type Stop = [stationId: string, x: number, y: number];
@@ -64,6 +65,10 @@ const LAYOUT: Record<string, (Pt | Stop)[]> = {
     ["phase-2", 13, 29.6], [11.4, 28], ["belvedere-towers", 11.4, 27.4], [11.4, 26.2], ["cyber-city", 12.4, 26.2],
     ["moulsari-avenue", 13.6, 26.2], [14.6, 26.2], ["phase-3", 14.6, 27.4], [14.6, 28], ["phase-2", 13, 29.6],
   ],
+  // Starts level with Sector 52 on the Blue line, a walk away.
+  aqua: [
+    ["noida-sector-51", 43.9, 24.78], [43.9, 34], [45.9, 36], [46.5, 36], ["depot-station", 49, 33.5],
+  ],
 };
 
 const BEND = 0.9;
@@ -86,9 +91,21 @@ export interface SchematicStation {
   terminus: boolean;
 }
 
+/** Two stations with a walk between them. */
+export interface SchematicWalk {
+  stationIds: [string, string];
+  points: Pt[];
+}
+
 export interface Schematic {
   lines: SchematicLine[];
   stations: Map<string, SchematicStation>;
+  walks: SchematicWalk[];
+}
+
+export interface SchematicSource {
+  lines: Pick<Line, "id" | "color" | "stationIds" | "isLoop" | "loopsBackTo">[];
+  walks: Pick<WalkLink, "fromStationId" | "toStationId">[];
 }
 
 const dist = (a: Pt, b: Pt) => Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -121,7 +138,7 @@ function roundedStretches(layout: (Pt | Stop)[]): { from: string; to: string; po
   return stretches;
 }
 
-export function buildSchematic(lines: Pick<Line, "id" | "color" | "stationIds" | "isLoop" | "loopsBackTo">[]): Schematic {
+export function buildSchematic({ lines, walks }: SchematicSource): Schematic {
   const drawn: SchematicLine[] = [];
   const stations = new Map<string, SchematicStation>();
   const linesAt = new Map<string, number>();
@@ -179,10 +196,19 @@ export function buildSchematic(lines: Pick<Line, "id" | "color" | "stationIds" |
       stations.set(id, station);
     }
   }
-  return { lines: drawn, stations };
+  const walked = walks.map(({ fromStationId, toStationId }): SchematicWalk => {
+    const ends = [stations.get(fromStationId)!, stations.get(toStationId)!];
+    for (const station of ends) station.interchange = true;
+    return { stationIds: [fromStationId, toStationId], points: ends.map((s) => s.at[0]!) };
+  });
+  return { lines: drawn, stations, walks: walked };
 }
 
+/** One train or walk of a trip. */
 export interface SchematicLeg {
+  /** Null for a walk. */
+  lineId: string | null;
+  stationIds: string[];
   color: string;
   points: Pt[];
   length: number;
@@ -197,20 +223,21 @@ function trackBetween(line: SchematicLine, a: string, b: string): Pt[] | null {
   return from <= to ? line.points.slice(from, to + 1) : line.points.slice(to, from + 1).toReversed();
 }
 
-/** The chosen trip as coloured paths in travel order. */
+/** The chosen trip as paths in travel order. */
 export function schematicLegs(schematic: Schematic, journey: Journey): SchematicLeg[] {
-  return journey.legs.map((leg) => {
-    const line = schematic.lines.find((l) => l.id === leg.lineId);
+  return journeyParts(journey).map((leg) => {
+    const line = leg.kind === "ride" ? schematic.lines.find((l) => l.id === leg.lineId) : undefined;
     // Station by station, since a trip round a loop can't be read off its two ends.
     const sections = leg.stationIds
       .slice(1)
       .map((id, i) => (line ? trackBetween(line, leg.stationIds[i]!, id) : null));
     const points = sections.every((s) => s !== null)
       ? sections.flatMap((s, i) => (i === 0 ? s : s.slice(1)))
-      : // DMRC can report one leg across a line and its branch; join its stations directly.
+      : // A walk has no track, and DMRC can report one leg across a line and its branch: join the stations.
         leg.stationIds.flatMap((id) => schematic.stations.get(id)?.at.slice(0, 1) ?? []);
     const length = points.slice(1).reduce((sum, p, i) => sum + dist(points[i]!, p), 0);
-    return { color: line?.color ?? "currentColor", points, length };
+    const lineId = leg.kind === "ride" ? leg.lineId : null;
+    return { lineId, stationIds: leg.stationIds, color: line?.color ?? "currentColor", points, length };
   });
 }
 

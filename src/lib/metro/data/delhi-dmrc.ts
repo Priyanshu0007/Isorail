@@ -278,4 +278,4 @@ export const delhiDmrc = {
     {"id":"moulsari-avenue","code":"MAL","name":"Moulsari Avenue","location":{"lat":28.4997,"lng":77.0939},"platforms":[{"lineId":"rapid-metro","level":"elevated","elevationM":12}]},
     {"id":"phase-3","code":"DL3","name":"Phase - 3","location":{"lat":28.4925,"lng":77.0919},"platforms":[{"lineId":"rapid-metro","level":"elevated","elevationM":12}]},
   ],
-} satisfies NetworkSource;
+} satisfies Omit<NetworkSource, "walks">;

@@ -9,7 +9,7 @@ const STOPS = [
   },
   {
     title: "Check the time and fare",
-    text: "They come from DMRC. When its site is down, Isorail works them out and marks them as estimates.",
+    text: "They come from DMRC, and from Noida Metro for the Aqua Line. When DMRC’s site is down, Isorail works its part out and marks it as an estimate.",
   },
   {
     title: "Keep the link",

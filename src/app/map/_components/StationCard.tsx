@@ -1,16 +1,20 @@
 "use client";
 
-import { X } from "lucide-react";
+import { Footprints, X } from "lucide-react";
 
 import { cx } from "@/lib/cx";
-import { linesOf } from "@/lib/format";
-import type { Line, Station } from "@/lib/metro/types";
+import { formatDuration, linesOf } from "@/lib/format";
+import type { Line, Station, WalkLink } from "@/lib/metro/types";
 
 import { LineBadge } from "@/components/LineBadge";
 
 interface StationCardProps {
   station: Station;
   linesById: Map<string, Line>;
+  stationsById: Map<string, Station>;
+  /** Stations a short walk away. */
+  walks: WalkLink[];
+  onOpenStation: (stationId: string) => void;
   onFrom: () => void;
   onTo: () => void;
   /** Omitted while a trip is planned, when the map shows the route instead of lines. */
@@ -19,7 +23,8 @@ interface StationCardProps {
 }
 
 /** What tapping a station on the map opens: its lines and directions from or to it. */
-export function StationCard({ station, linesById, onFrom, onTo, onShowLine, onClose }: StationCardProps) {
+export function StationCard(props: StationCardProps) {
+  const { station, linesById, stationsById, walks, onOpenStation, onFrom, onTo, onShowLine, onClose } = props;
   const lines = linesOf(station, linesById);
   return (
     <div className="px-5 pt-4 pb-5">
@@ -30,6 +35,7 @@ export function StationCard({ station, linesById, onFrom, onTo, onShowLine, onCl
             {station.code && <span className="font-mono">{station.code}</span>}
             {station.code && " · "}
             {lines.length > 1 ? `Interchange, ${lines.length} lines` : "Metro station"}
+            {station.area && ` in ${station.area}`}
           </p>
         </div>
         <button
@@ -67,6 +73,27 @@ export function StationCard({ station, linesById, onFrom, onTo, onShowLine, onCl
           );
         })}
       </ul>
+
+      {walks.map((walk) => {
+        const other = stationsById.get(walk.toStationId);
+        if (!other) return null;
+        return (
+          <button
+            key={other.id}
+            type="button"
+            onClick={() => onOpenStation(other.id)}
+            className="-ml-2 mt-1 flex min-h-9 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] text-ink transition-colors hover:bg-surface-2"
+          >
+            <Footprints aria-hidden="true" className="size-4 shrink-0 text-ink-2" strokeWidth={1.75} />
+            <span>
+              {formatDuration(walk.durationS)} walk to {other.name}
+            </span>
+            {linesOf(other, linesById).map((line) => (
+              <LineBadge key={line.id} line={line} />
+            ))}
+          </button>
+        );
+      })}
 
       <div className="mt-4 grid grid-cols-2 gap-2">
         <button

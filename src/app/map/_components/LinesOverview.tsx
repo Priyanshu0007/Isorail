@@ -26,7 +26,7 @@ export function OverviewHeader({ network, status }: Pick<LinesOverviewProps, "ne
           <span aria-hidden="true" className="size-2 rounded-full bg-current" />
           {disrupted.length
             ? `Disruption on ${disrupted.length === 1 ? "1 line" : `${disrupted.length} lines`}`
-            : "Normal service on all lines"}
+            : "Normal service on all DMRC lines"}
         </p>
       )}
     </div>

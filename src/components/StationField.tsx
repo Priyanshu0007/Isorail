@@ -207,7 +207,12 @@ function StationOption({ station, linesById }: { station: Station; linesById: Ma
   const lines = linesOf(station, linesById);
   return (
     <>
-      <span className="min-w-0 flex-1 truncate text-[15px] text-ink">{station.name}</span>
+      <span className="min-w-0 flex-1 truncate text-[15px] text-ink">
+        {station.name}
+        {station.area && !station.name.includes(station.area) && (
+          <span className="ml-2 text-[13px] text-ink-2">{station.area}</span>
+        )}
+      </span>
       <span className="flex shrink-0 gap-1">
         {lines.map((line) => (
           <LineBadge key={line.id} line={line} />

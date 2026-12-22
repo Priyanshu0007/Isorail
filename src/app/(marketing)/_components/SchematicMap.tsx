@@ -3,17 +3,19 @@
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 
 import { LineBadge } from "@/components/LineBadge";
-import { faded, SchematicStops, TripLegs } from "@/components/SchematicTrack";
+import { faded, SchematicStops, TripLegs, WalkLinks } from "@/components/SchematicTrack";
 import { cx } from "@/lib/cx";
 import { linesOf } from "@/lib/format";
+import { journeyStations, routeKey as keyOf } from "@/lib/metro/journey-parts";
 import { buildSchematic, pathOf, schematicLegs, type Pt } from "@/lib/metro/schematic";
 import { placeLabels, type LabelRequest, type View } from "@/lib/metro/schematic-labels";
-import type { Journey, Line, Station } from "@/lib/metro/types";
+import type { Journey, Line, Station, WalkLink } from "@/lib/metro/types";
 import { useTextMeasurer } from "@/lib/text-measurer";
 
 
 interface SchematicMapProps {
   lines: Line[];
+  walks: WalkLink[];
   linesById: Map<string, Line>;
   stationsById: Map<string, Station>;
   journey: Journey;
@@ -41,7 +43,7 @@ function frame(points: Pt[], width: number, height: number): { view: View; scale
 }
 
 /** The whole network as a diagram, zoomed to the chosen trip, with everything else faded back. */
-export function SchematicMap({ lines, linesById, stationsById, journey, onPick }: SchematicMapProps) {
+export function SchematicMap({ lines, walks, linesById, stationsById, journey, onPick }: SchematicMapProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const displayRef = useRef<SVGGElement>(null);
@@ -52,10 +54,10 @@ export function SchematicMap({ lines, linesById, stationsById, journey, onPick }
   const [settledOn, setSettledOn] = useState<string | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
 
-  const schematic = useMemo(() => buildSchematic(lines), [lines]);
+  const schematic = useMemo(() => buildSchematic({ lines, walks }), [lines, walks]);
   const legs = useMemo(() => schematicLegs(schematic, journey), [schematic, journey]);
   // The live answer often repeats the example's route; only a different route redraws.
-  const routeKey = journey.legs.map((l) => `${l.lineId}:${l.stationIds[0]}:${l.stationIds.at(-1)}`).join("|");
+  const routeKey = keyOf(journey);
 
   // Before the box is measured (and in the server's HTML) assume a phone.
   const { view, scale } = useMemo(
@@ -118,11 +120,7 @@ export function SchematicMap({ lines, linesById, stationsById, journey, onPick }
   const stroke = clamp(5, scale * 0.3, 16) * px;
   const type = (size && size.width >= 640 ? 15.5 : 13) * px;
 
-  const { onTrip, nodes } = useMemo(() => {
-    const ids = new Set(journey.legs.flatMap((l) => l.stationIds));
-    const ends = new Set(journey.legs.flatMap((l) => [l.stationIds[0]!, l.stationIds.at(-1)!]));
-    return { onTrip: ids, nodes: ends };
-  }, [journey]);
+  const { all: onTrip, nodes } = useMemo(() => journeyStations(journey), [journey]);
 
   const labels = useMemo(() => {
     if (!size || !measure) return [];
@@ -189,6 +187,7 @@ export function SchematicMap({ lines, linesById, stationsById, journey, onPick }
           ))}
         </g>
 
+        <WalkLinks schematic={schematic} stroke={stroke} ground="var(--surface)" />
         <TripLegs key={routeKey} legs={legs} stroke={stroke} />
         <SchematicStops schematic={schematic} strong={nodes} stroke={stroke} ground="var(--surface)" />
         {hover && (

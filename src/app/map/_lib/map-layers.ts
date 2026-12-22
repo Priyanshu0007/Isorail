@@ -111,10 +111,10 @@ export function addMetroLayers(map: MapLibreMap) {
   for (const layer of placeLabels) map.setPaintProperty(layer.id, "text-opacity", 0.55);
   const under = placeLabels[0]?.id;
 
-  for (const id of ["net-lines", "net-stations", "net-badges"]) {
+  for (const id of ["net-lines", "net-walks", "net-stations", "net-badges"]) {
     if (!map.getSource(id)) map.addSource(id, { type: "geojson", data: emptyFC(), promoteId: "id" });
   }
-  for (const id of ["route-legs", "route-stops"]) {
+  for (const id of ["route-legs", "route-walks", "route-stops"]) {
     if (!map.getSource(id)) map.addSource(id, { type: "geojson", data: emptyFC() });
   }
 
@@ -146,6 +146,17 @@ export function addMetroLayers(map: MapLibreMap) {
     },
     under,
   );
+  // Walks between stations, dotted. Zoomed out, the two stations touch and need nothing between them.
+  const dots = (id: string, source: string, color: string) =>
+    map.addLayer({
+      id,
+      type: "line",
+      source,
+      minzoom: 11.5,
+      layout: { "line-cap": "round" },
+      paint: { "line-color": color, "line-width": byZoom(12, 2.5, 14, 4, 16, 6), "line-dasharray": [0, 1.8] },
+    });
+  dots("net-walk", "net-walks", cssVar("--ink-2"));
   // Invisible, finger-sized targets for lines and stations.
   map.addLayer({
     id: LINE_HIT,
@@ -232,6 +243,7 @@ export function addMetroLayers(map: MapLibreMap) {
     layout: round,
     paint: { "line-color": ["get", "color"], "line-width": byZoom(9, 5, 13, 8.5, 16, 12) },
   });
+  dots("route-walk", "route-walks", ink);
   map.addLayer({
     id: ROUTE_STOP,
     type: "circle",
@@ -322,6 +334,7 @@ export function emphasise(map: MapLibreMap, focus: { route: boolean; lineId: str
 
   map.setPaintProperty("net-line", "line-opacity", route ? 0.18 : pick(onLine, 0.16));
   map.setPaintProperty("net-line-casing", "line-opacity", route ? 0 : pick(onLine, 0));
+  map.setPaintProperty("net-walk", "line-opacity", route || lineId ? 0.3 : 1);
   for (const property of ["circle-opacity", "circle-stroke-opacity"] as const) {
     map.setPaintProperty("net-station", property, route ? 0.3 : pick(atLine, 0.2));
   }

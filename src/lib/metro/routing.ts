@@ -1,10 +1,12 @@
 import "server-only";
 
 import { segmentKey } from "./network";
-import type { NetworkMap, RouteMode, Segment } from "./types";
+import type { JourneyWalk, NetworkMap, RouteMode, Segment } from "./types";
 
 /** Walking between platforms plus waiting for the next train, seconds. */
 export const INTERCHANGE_S = 240;
+/** Waiting for the next train after walking to another station, seconds. */
+const WALK_WAIT_S = 180;
 /** Extra search cost per interchange in `least-interchanges` mode; not reported as time. */
 const LEAST_INTERCHANGES_PENALTY = 100_000;
 
@@ -29,9 +31,10 @@ export interface PlannedLeg {
 
 export interface PlannedRoute {
   legs: PlannedLeg[];
+  walks: JourneyWalk[];
   interchanges: number;
   distanceM: number;
-  /** Riding time plus interchange time. */
+  /** Riding, changing and walking. */
   durationS: number;
 }
 
@@ -50,7 +53,8 @@ interface Edge {
 
 /**
  * Shortest path between two stations: Dijkstra over station-on-line nodes.
- * Riding a segment costs its duration; changing line costs INTERCHANGE_S.
+ * Riding a segment costs its duration; changing line costs INTERCHANGE_S, or a walk and a wait
+ * where the lines meet at two stations.
  */
 export function findRoute(
   map: NetworkMap,
@@ -63,11 +67,9 @@ export function findRoute(
   const to = stationsById.get(toStationId);
   if (!from) throw new RouteError(`Unknown station "${fromStationId}"`, "unknown-station");
   if (!to) throw new RouteError(`Unknown station "${toStationId}"`, "unknown-station");
-  if (from.id === to.id) return { legs: [], interchanges: 0, distanceM: 0, durationS: 0 };
+  if (from.id === to.id) return { legs: [], walks: [], interchanges: 0, distanceM: 0, durationS: 0 };
 
-  const interchangeCost =
-    INTERCHANGE_S + (mode === "least-interchanges" ? LEAST_INTERCHANGES_PENALTY : 0);
-  const graph = buildGraph(map, interchangeCost);
+  const graph = buildGraph(map, mode === "least-interchanges" ? LEAST_INTERCHANGES_PENALTY : 0);
 
   const dist = new Map<NodeId, number>();
   const prev = new Map<NodeId, NodeId>();
@@ -102,7 +104,7 @@ export function findRoute(
   return buildRoute(map, path.map(parseNode));
 }
 
-function buildGraph(map: NetworkMap, interchangeCost: number): Map<NodeId, Edge[]> {
+function buildGraph(map: NetworkMap, changePenalty: number): Map<NodeId, Edge[]> {
   const graph = new Map<NodeId, Edge[]>();
   const addEdge = (a: NodeId, b: NodeId, cost: number) => {
     let edges = graph.get(a);
@@ -116,11 +118,22 @@ function buildGraph(map: NetworkMap, interchangeCost: number): Map<NodeId, Edge[
     addEdge(a, b, s.durationS);
     if (!s.oneWay) addEdge(b, a, s.durationS);
   }
+  const stationsById = new Map(map.stations.map((s) => [s.id, s]));
+  for (const walk of map.walks) {
+    for (const p of stationsById.get(walk.fromStationId)!.platforms) {
+      for (const q of stationsById.get(walk.toStationId)!.platforms) {
+        const [a, b] = [nodeId(walk.fromStationId, p.lineId), nodeId(walk.toStationId, q.lineId)];
+        const cost = walk.durationS + WALK_WAIT_S + changePenalty;
+        addEdge(a, b, cost);
+        addEdge(b, a, cost);
+      }
+    }
+  }
   for (const station of map.stations) {
     for (const p of station.platforms) {
       for (const q of station.platforms) {
         if (p.lineId !== q.lineId)
-          addEdge(nodeId(station.id, p.lineId), nodeId(station.id, q.lineId), interchangeCost);
+          addEdge(nodeId(station.id, p.lineId), nodeId(station.id, q.lineId), INTERCHANGE_S + changePenalty);
       }
     }
   }
@@ -161,12 +174,29 @@ function buildRoute(map: NetworkMap, path: { stationId: string; lineId: string }
       return { ...run, distanceM, durationS, towards: nameOf(terminus) };
     });
 
+  // Lines only change at one station, so where two runs don't meet the rider walked. The stretch of
+  // a run before a first walk or after a last one is a single station, not a train.
+  const walks = runs.slice(1).flatMap((run, i): JourneyWalk[] => {
+    const [fromStationId, toStationId] = [runs[i]!.stationIds.at(-1)!, run.stationIds[0]!];
+    if (fromStationId === toStationId) return [];
+    const link = map.walks.find((w) =>
+      [w.fromStationId, w.toStationId].every((id) => id === fromStationId || id === toStationId),
+    )!;
+    const between = legs.some((l) => l.stationIds.at(-1) === fromStationId) && legs.some((l) => l.stationIds[0] === toStationId);
+    return [{ ...link, fromStationId, toStationId, waitS: between ? WALK_WAIT_S : 0 }];
+  });
+
   const interchanges = Math.max(0, legs.length - 1);
+  const onFoot = walks.filter((w) => w.waitS > 0).length;
   return {
     legs,
+    walks,
     interchanges,
-    distanceM: legs.reduce((sum, l) => sum + l.distanceM, 0),
-    durationS: legs.reduce((sum, l) => sum + l.durationS, 0) + interchanges * INTERCHANGE_S,
+    distanceM: [...legs, ...walks].reduce((sum, part) => sum + part.distanceM, 0),
+    durationS:
+      legs.reduce((sum, l) => sum + l.durationS, 0) +
+      walks.reduce((sum, w) => sum + w.durationS + w.waitS, 0) +
+      (interchanges - onFoot) * INTERCHANGE_S,
   };
 }
 

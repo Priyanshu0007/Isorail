@@ -9,13 +9,16 @@ interface MapControlsProps {
   onZoom: (step: 1 | -1) => void;
   onShowAll: () => void;
   onLocate: () => Promise<void>;
+  /** Buttons only one view has, shown above the rest. */
+  children?: ReactNode;
 }
 
 /** Map buttons, bottom right; on phones they ride above the sheet and pinch replaces zoom. */
-export function MapControls({ onZoom, onShowAll, onLocate }: MapControlsProps) {
+export function MapControls({ onZoom, onShowAll, onLocate, children }: MapControlsProps) {
   const [locating, setLocating] = useState(false);
   return (
     <div className="absolute right-3 bottom-[calc(var(--sheet-h,0px)+2.75rem)] flex flex-col gap-2 md:bottom-11">
+      {children && <Group>{children}</Group>}
       <Group>
         <ControlButton
           label="Find the station nearest to me"
@@ -55,20 +58,26 @@ function Group({ children, className }: { children: ReactNode; className?: strin
 interface ControlButtonProps {
   label: string;
   busy?: boolean;
+  /** Set on buttons that switch something on and off. */
+  pressed?: boolean;
   onClick: () => void;
   children: ReactNode;
 }
 
-function ControlButton({ label, busy, onClick, children }: ControlButtonProps) {
+export function ControlButton({ label, busy, pressed, onClick, children }: ControlButtonProps) {
   return (
     <button
       type="button"
       aria-label={label}
       title={label}
       aria-busy={busy}
+      aria-pressed={pressed}
       disabled={busy}
       onClick={onClick}
-      className="grid size-11 place-items-center text-ink-2 transition-colors first:rounded-t-xl last:rounded-b-xl hover:bg-surface-2 hover:text-ink active:bg-surface-3 md:size-10"
+      className={cx(
+        "grid size-11 place-items-center transition-colors first:rounded-t-xl last:rounded-b-xl md:size-10",
+        pressed ? "bg-accent-soft text-accent" : "text-ink-2 hover:bg-surface-2 hover:text-ink active:bg-surface-3",
+      )}
     >
       {children}
     </button>

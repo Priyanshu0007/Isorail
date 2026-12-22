@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { StationField } from "@/components/StationField";
 import { api } from "@/lib/api";
-import type { Journey, Line, Station } from "@/lib/metro/types";
+import type { Journey, Line, Station, WalkLink } from "@/lib/metro/types";
 
 import { SchematicMap } from "./SchematicMap";
 import { TripResult } from "./TripResult";
@@ -14,6 +14,7 @@ import { TripResult } from "./TripResult";
 interface TripFinderProps {
   lines: Line[];
   stations: Station[];
+  walks: WalkLink[];
   /** Shown, and drawn into the page's HTML, before anything is picked. */
   example: Journey;
   /** The headline and the line under it. */
@@ -21,7 +22,7 @@ interface TripFinderProps {
 }
 
 /** The hero: a working From/To, the diagram that answers it, and the route in words. */
-export function TripFinder({ lines, stations, example, children }: TripFinderProps) {
+export function TripFinder({ lines, stations, walks, example, children }: TripFinderProps) {
   const [fromId, setFromId] = useState<string | null>(example.fromStationId);
   const [toId, setToId] = useState<string | null>(example.toStationId);
   // The last trip that was answered stays on screen while the next one loads.
@@ -100,6 +101,7 @@ export function TripFinder({ lines, stations, example, children }: TripFinderPro
       <div className="relative mt-3 h-[clamp(20rem,48svh,27rem)] lg:sticky lg:top-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-0 lg:h-[max(40rem,calc(100svh-4.5rem))]">
         <SchematicMap
           lines={lines}
+          walks={walks}
           linesById={linesById}
           stationsById={stationsById}
           journey={journey}

@@ -3,21 +3,25 @@
 import type { PaddingOptions } from "maplibre-gl";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
-import { areaOf, badgeBox, badgeSpots, nearestLine, nearestStation } from "@/app/map/_lib/diagram";
-import { usePanZoom, type Insets } from "@/app/map/_lib/use-pan-zoom";
+import {
+  areaOf, badgeSpots, CENTRE, freeInsets, nameStations, NAME_ALL_K, nearestLine, nearestStation, strongStations, strokeAt, TEXT_PX,
+} from "@/app/map/_lib/diagram";
+import { usePanZoom } from "@/app/map/_lib/use-pan-zoom";
 import { LineBadge } from "@/components/LineBadge";
-import { faded, SchematicStops, TripLegs } from "@/components/SchematicTrack";
+import { faded, SchematicStops, TripLegs, WalkLinks } from "@/components/SchematicTrack";
 import { cx } from "@/lib/cx";
+import { routeKey } from "@/lib/metro/journey-parts";
 import { buildSchematic, pathOf, schematicLegs, type Pt, type Schematic } from "@/lib/metro/schematic";
-import { placeLabels, type Label, type LabelRequest } from "@/lib/metro/schematic-labels";
+import type { Label } from "@/lib/metro/schematic-labels";
 import type { Journey, NetworkResponse } from "@/lib/metro/types";
-import { useTextMeasurer, type TextMeasurer } from "@/lib/text-measurer";
+import { useTextMeasurer } from "@/lib/text-measurer";
 
 import { MapControls } from "./MapControls";
+import { EndMarker, StartMarker } from "./MapMarkers";
 import { MapTooltip, type MapTarget } from "./MapTooltip";
 import type { Located } from "./MetroMap";
 
-interface DiagramMapProps {
+export interface DiagramMapProps {
   network: NetworkResponse;
   journey: Journey | null;
   fromId: string | null;
@@ -34,14 +38,8 @@ interface DiagramMapProps {
 }
 
 const GROUND = "var(--diagram)";
-const TEXT_PX = 13;
-/** From this zoom there is room to name, and to tap, every station. */
-const NAME_ALL_K = 22;
-/** Central Delhi, where a phone opens: the whole network would be too small to read there. */
-const CENTRE = { x1: 15, x2: 30, y1: 9, y2: 25 };
-const strokeAt = (k: number) => Math.min(14, Math.max(3.5, k * 0.28));
 
-const sameTarget = (a: MapTarget | null, b: MapTarget | null) => a?.kind === b?.kind && a?.id === b?.id;
+export const sameTarget = (a: MapTarget | null, b: MapTarget | null) => a?.kind === b?.kind && a?.id === b?.id;
 
 /** The network as a line diagram you can move around in: the street map's other view. */
 export function DiagramMap(props: DiagramMapProps) {
@@ -50,12 +48,12 @@ export function DiagramMap(props: DiagramMapProps) {
   const [hover, setHover] = useState<{ target: MapTarget; x: number; y: number } | null>(null);
   const measure = useTextMeasurer(boxRef, boxRef);
 
-  const schematic = useMemo(() => buildSchematic(network.lines), [network]);
+  const schematic = useMemo(() => buildSchematic(network), [network]);
   const bounds = useMemo(() => areaOf(schematic.lines.flatMap((l) => l.points)), [schematic]);
   const stationsById = useMemo(() => new Map(network.stations.map((s) => [s.id, s])), [network]);
   const linesById = useMemo(() => new Map(network.lines.map((l) => [l.id, l])), [network]);
   const legs = useMemo(
-    () => (journey && journey.legs.length > 0 ? schematicLegs(schematic, journey) : null),
+    () => (journey && journey.legs.length + journey.walks.length > 0 ? schematicLegs(schematic, journey) : null),
     [schematic, journey],
   );
 
@@ -92,15 +90,10 @@ export function DiagramMap(props: DiagramMapProps) {
 
   // --- Camera ------------------------------------------------------------------
 
-  const insets = (): Insets => {
-    const p = props.getPadding();
-    const free = { top: p.top ?? 0, right: p.right ?? 0, bottom: p.bottom ?? 0, left: p.left ?? 0 };
-    // Names sit on either side of the track here, so a phone splits its spare width evenly.
-    return window.innerWidth >= 768 ? free : { ...free, left: 84, right: 112 };
-  };
+  // Names sit on either side of the track here, so a phone splits its spare width evenly.
+  const insets = () => freeInsets(props.getPadding());
   /** For wide subjects: on a phone, the sides keep only what the badges at the lines' ends need. */
-  const wideInsets = (side = 46): Insets =>
-    window.innerWidth >= 768 ? insets() : { ...insets(), left: side, right: side };
+  const wideInsets = (side = 46) => freeInsets(props.getPadding(), { left: side, right: side });
   const showAll = (ms?: number) => frame(bounds, wideInsets(), 40, ms);
   const focusLine = focusLineId ? schematic.lines.find((l) => l.id === focusLineId) : undefined;
   const nearestId = located
@@ -109,10 +102,13 @@ export function DiagramMap(props: DiagramMapProps) {
 
   const show = (what: "open" | "trip" | "line", ms?: number) => {
     if (what !== "line" && legs) frame(areaOf(legs.flatMap((l) => l.points)), insets(), 34, ms);
-    else if (focusLine) frame(areaOf(focusLine.points), wideInsets(72), 30, ms);
-    else if (what !== "open") return;
+    else if (focusLine) {
+      // The lowest station's name goes under the line.
+      const free = wideInsets(72);
+      frame(areaOf(focusLine.points), { ...free, bottom: free.bottom + 28 }, 44, ms);
+    } else if (what !== "open") return;
     else if (window.innerWidth >= 768) showAll(ms);
-    else frame(CENTRE, { ...insets(), left: 16, right: 16 }, 40, ms);
+    else frame(CENTRE, wideInsets(16), 40, ms);
   };
   const reveal = (id: string) => {
     const at = schematic.stations.get(id)?.at[0];
@@ -159,11 +155,10 @@ export function DiagramMap(props: DiagramMapProps) {
   }, [k, placedK]);
 
   const focusId = focusLine?.id ?? null;
-  const strong = useMemo(() => {
-    if (journey && legs) return new Set(journey.legs.flatMap((l) => [l.stationIds[0]!, l.stationIds.at(-1)!]));
-    const on = focusId ? new Set(linesById.get(focusId)?.stationIds) : null;
-    return new Set([...schematic.stations.values()].filter((s) => s.interchange && (!on || on.has(s.id))).map((s) => s.id));
-  }, [schematic, journey, legs, focusId, linesById]);
+  const strong = useMemo(
+    () => strongStations(schematic, legs && journey, focusId ? linesById.get(focusId) : undefined),
+    [schematic, journey, legs, focusId, linesById],
+  );
 
   const badges = useMemo(() => {
     if (placedK === null) return [];
@@ -174,11 +169,16 @@ export function DiagramMap(props: DiagramMapProps) {
 
   const labels = useMemo(() => {
     if (placedK === null || !measure) return [];
-    return nameStations({ schematic, network, journey, legs, focusId, toId, badges, k: placedK, measure });
+    const all = areaOf(schematic.lines.flatMap((l) => l.points));
+    return nameStations({
+      schematic, network, journey, legs, focusId, toId, badges, measure,
+      view: { x: all.x1 - 15, y: all.y1 - 15, w: all.x2 - all.x1 + 30, h: all.y2 - all.y1 + 30 },
+      px: 1 / placedK,
+      k: placedK,
+    });
   }, [schematic, network, journey, legs, focusId, toId, badges, placedK, measure]);
 
   const lit = hover?.target ?? highlight;
-  const routeKey = journey?.legs.map((l) => `${l.lineId}:${l.stationIds[0]}:${l.stationIds.at(-1)}`).join("|");
   const px = camera ? 1 / camera.k : 0;
   const stroke = camera ? strokeAt(camera.k) * px : 0;
   // Mid-zoom the names would crowd, so they step back until they are placed again.
@@ -215,7 +215,8 @@ export function DiagramMap(props: DiagramMapProps) {
                 litId={lit?.kind === "line" ? lit.id : null}
                 stroke={stroke}
               />
-              {legs && <TripLegs key={routeKey} legs={legs} stroke={stroke * 1.15} />}
+              <WalkLinks schematic={schematic} stroke={stroke} ground={GROUND} />
+              {legs && <TripLegs key={routeKey(journey!)} legs={legs} stroke={stroke * 1.15} />}
               <SchematicStops schematic={schematic} strong={strong} stroke={stroke} ground={GROUND} />
             </g>
 
@@ -240,19 +241,8 @@ export function DiagramMap(props: DiagramMapProps) {
               <Names labels={labels} schematic={schematic} placedK={placedK ?? 1} x={camera.x} y={camera.y} k={camera.k} />
             </g>
 
-            {start && (
-              <circle cx={start.x} cy={start.y} r={7} className="fill-surface stroke-accent" strokeWidth={5} />
-            )}
-            {end && (
-              <g transform={`translate(${end.x - 15} ${end.y - 37})`}>
-                <path
-                  d="M15 37s12-12.2 12-22A12 12 0 0 0 3 15c0 9.8 12 22 12 22Z"
-                  className="fill-ink stroke-surface"
-                  strokeWidth={2}
-                />
-                <circle cx={15} cy={15} r={4.5} className="fill-surface" />
-              </g>
-            )}
+            {start && <StartMarker transform={`translate(${start.x} ${start.y})`} />}
+            {end && <EndMarker transform={`translate(${end.x} ${end.y})`} />}
           </svg>
         )}
 
@@ -355,46 +345,4 @@ function Names({ labels, schematic, placedK, x, y, k }: NamesProps) {
       </text>
     );
   });
-}
-
-interface NameStations {
-  schematic: Schematic;
-  network: NetworkResponse;
-  journey: Journey | null;
-  legs: ReturnType<typeof schematicLegs> | null;
-  focusId: string | null;
-  toId: string | null;
-  badges: ReturnType<typeof badgeSpots>;
-  k: number;
-  measure: TextMeasurer;
-}
-
-function nameStations({ schematic, network, journey, legs, focusId, toId, badges, k, measure }: NameStations): Label[] {
-  const trip = journey && legs ? new Set(journey.legs.flatMap((l) => l.stationIds)) : null;
-  const changes = new Set(journey?.legs.slice(1).map((l) => l.stationIds[0]!));
-  const onLine = focusId ? new Set(network.lines.find((l) => l.id === focusId)?.stationIds) : null;
-
-  const requests = network.stations.flatMap((s): LabelRequest[] => {
-    const { interchange, terminus } = schematic.stations.get(s.id)!;
-    const rank = (): number | null => {
-      if (trip && journey) {
-        if (s.id === journey.fromStationId || s.id === journey.toStationId) return 0;
-        if (changes.has(s.id)) return 1;
-        if (trip.has(s.id)) return 2;
-      } else if (onLine) {
-        // The line's ends and changes first, then as many stops as fit.
-        return onLine.has(s.id) ? (interchange || terminus ? 2 : 3) : null;
-      }
-      return interchange ? 3 : terminus ? 4 : k >= NAME_ALL_K ? 5 : null;
-    };
-    const r = rank();
-    return r === null ? [] : [{ id: s.id, name: s.name, rank: r, insist: r === 2 || (interchange && !trip && k >= 10) }];
-  });
-
-  const all = areaOf(schematic.lines.flatMap((l) => l.points));
-  const view = { x: all.x1 - 15, y: all.y1 - 15, w: all.x2 - all.x1 + 30, h: all.y2 - all.y1 + 30 };
-  const pin = toId ? schematic.stations.get(toId)?.at[0] : undefined;
-  const blocked = badges.map((b) => badgeBox(b, k));
-  if (pin) blocked.push({ x1: pin[0] - 14 / k, x2: pin[0] + 14 / k, y1: pin[1] - 38 / k, y2: pin[1] });
-  return placeLabels(schematic, legs ?? [], requests, view, TEXT_PX / k, strokeAt(k) / k + 5 / k, measure, blocked);
 }

@@ -4,8 +4,9 @@ import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 import { cx } from "@/lib/cx";
-import { linesOf, plural } from "@/lib/format";
-import type { Line, LineStatus, Station } from "@/lib/metro/types";
+import { formatDuration, linesOf, plural } from "@/lib/format";
+import { walksFrom } from "@/lib/metro/journey-parts";
+import type { Line, LineStatus, Station, WalkLink } from "@/lib/metro/types";
 
 import { LineBadge } from "@/components/LineBadge";
 
@@ -56,6 +57,9 @@ export function LineHeader({ line, status, stationsById, onClose }: LineHeaderPr
           </span>
         )}
       </p>
+      {line.operator === "NMRC" && (
+        <p className="mt-2 text-[13px] text-ink-2">Run by Noida Metro (NMRC). It needs its own ticket.</p>
+      )}
       {line.loopsBackTo && (
         <p className="mt-2 text-[13px] text-ink-2">
           From {nameOf(line.loopsBackTo)}, trains run one way round a loop and come back to it.
@@ -69,19 +73,22 @@ interface LineStationsProps {
   line: Line;
   linesById: Map<string, Line>;
   stationsById: Map<string, Station>;
+  walks: WalkLink[];
   onPick: (stationId: string) => void;
   onHover: (stationId: string | null) => void;
 }
 
 /** Every station in running order, on a rail in the line's colour. */
-export function LineStations({ line, linesById, stationsById, onPick, onHover }: LineStationsProps) {
+export function LineStations({ line, linesById, stationsById, walks, onPick, onHover }: LineStationsProps) {
   const last = line.stationIds.length - 1;
   return (
     <ol className="px-2 pb-3" aria-label={`${line.name} stations`} onMouseLeave={() => onHover(null)}>
       {line.stationIds.map((id, i) => {
         const station = stationsById.get(id);
         if (!station) return null;
-        const changes = linesOf(station, linesById).filter((l) => l.code !== line.code);
+        const here = linesOf(station, linesById).filter((l) => l.code !== line.code);
+        const onFoot = walksFrom(walks, id).map((w) => ({ ...w, to: stationsById.get(w.toStationId)! }));
+        const changes = [...here, ...onFoot.flatMap((w) => linesOf(w.to, linesById))];
         return (
           <li key={id}>
             <button
@@ -116,6 +123,11 @@ export function LineStations({ line, linesById, stationsById, onPick, onHover }:
                 )}
               >
                 {station.name}
+                {onFoot.map((w) => (
+                  <span key={w.toStationId} className="block text-[12px] leading-4 font-normal text-ink-2">
+                    {formatDuration(w.durationS)} walk to {w.to.name}
+                  </span>
+                ))}
               </span>
               {changes.length > 0 && (
                 <span className="flex shrink-0 gap-1">

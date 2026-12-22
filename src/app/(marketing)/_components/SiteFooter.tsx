@@ -23,8 +23,9 @@ export function SiteFooter({ stationCount, syncedAt }: SiteFooterProps) {
           </Link>
         </div>
         <p className="max-w-[26rem] text-[15px] leading-relaxed text-on-band-2">
-          Isorail is independent and is not run by the Delhi Metro Rail Corporation. Station and line data come from
-          DMRC{imported && `, imported on ${imported}`}.
+          Isorail is independent and is not run by the Delhi or Noida metro corporations. Station and line data come
+          from DMRC{imported && `, imported on ${imported}`}. Aqua Line times and fares come from NMRC, and its station
+          locations from OpenStreetMap contributors.
         </p>
       </div>
     </footer>

@@ -32,6 +32,9 @@ importers:
       typegpu:
         specifier: ^0.12.12
         version: 0.12.12
+      wgpu-matrix:
+        specifier: ^3.4.3
+        version: 3.4.3
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -2181,6 +2184,9 @@ packages:
 
   webpack-virtual-modules@0.6.2:
     resolution: {integrity: sha512-66/V2i5hQanC51vBQKPH4aI8NMAcBW59FVBs+rC7eGHupMyfn34q7rZIE+ETlJ+XTevqfUhVVBgSUNSW2flEUQ==}
+
+  wgpu-matrix@3.4.3:
+    resolution: {integrity: sha512-h45OtvMV/vE7FpOP/CixGmQewstuhS+DIdOswVUaal7wHHF3jUQ+vh6x+owSkSW14RLpKbwJh52gcMSEY7AYUQ==}
 
   which-boxed-primitive@1.1.1:
     resolution: {integrity: sha512-TbX3mj8n0odCBFVlY8AxkqcHASw3L60jIuF8jFP78az3C2YhmGvqbHBpAjTRH2/xqYunrJ9g1jSyjCjpoWzIAA==}
@@ -4516,6 +4522,8 @@ snapshots:
       punycode: 2.3.1
 
   webpack-virtual-modules@0.6.2: {}
+
+  wgpu-matrix@3.4.3: {}
 
   which-boxed-primitive@1.1.1:
     dependencies:

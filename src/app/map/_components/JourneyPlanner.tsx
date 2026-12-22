@@ -1,11 +1,14 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { useWebGpu } from "@/app/map/_lib/use-webgpu";
 import { api } from "@/lib/api";
 import { cx } from "@/lib/cx";
+import { walksFrom } from "@/lib/metro/journey-parts";
 import type { Journey, NetworkResponse, NetworkStatus, RouteMode } from "@/lib/metro/types";
 import { ROUTE_MODES } from "@/lib/metro/types";
 
@@ -18,6 +21,9 @@ import { MAP_VIEWS, MapViewSwitch, type MapView } from "./MapViewSwitch";
 import { MetroMap, type Located } from "./MetroMap";
 import { SearchCard } from "./SearchCard";
 import { StationCard } from "./StationCard";
+
+// Only riders who open the 3D view download it.
+const ModelMap = dynamic(() => import("./ModelMap").then((m) => m.ModelMap), { ssr: false });
 
 const asMode = (v: string | null): RouteMode =>
   ROUTE_MODES.includes(v as RouteMode) ? (v as RouteMode) : "fastest";
@@ -49,10 +55,15 @@ export function JourneyPlanner() {
   const toId = address.get("to");
   const mode = asMode(address.get("mode"));
   const focusLineId = address.get("line");
-  const view = asView(address.get("view"));
+  const webGpu = useWebGpu();
+  const wanted = asView(address.get("view"));
+  // A shared 3D link still shows the network where the browser can't draw the model.
+  const view = wanted === "3d" && webGpu === "no" ? "diagram" : wanted;
   // The street map loads on first use, then waits behind the diagram so switching back is instant.
   const [streetOpened, setStreetOpened] = useState(view === "street");
   if (view === "street" && !streetOpened) setStreetOpened(true);
+  const [modelOpened, setModelOpened] = useState(false);
+  if (view === "3d" && webGpu === "yes" && !modelOpened) setModelOpened(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<MapTarget | null>(null);
   const [located, setLocated] = useState<Located | null>(null);
@@ -247,6 +258,9 @@ export function JourneyPlanner() {
       <StationCard
         station={selected}
         linesById={linesById}
+        stationsById={stationsById}
+        walks={walksFrom(network.walks, selected.id)}
+        onOpenStation={openStation}
         onFrom={() => chooseFrom(selected.id)}
         onTo={() => chooseTo(selected.id)}
         onShowLine={requestKey ? undefined : openLine}
@@ -288,6 +302,7 @@ export function JourneyPlanner() {
         line={focusLine}
         linesById={linesById}
         stationsById={stationsById}
+        walks={network.walks}
         onPick={openStation}
         onHover={(id) => setHighlight(id ? { kind: "station", id } : null)}
       />
@@ -330,7 +345,13 @@ export function JourneyPlanner() {
         </div>
       )}
       {view === "diagram" && network && <DiagramMap network={network} {...mapProps} />}
-      <MapViewSwitch view={view} onChange={(v) => updateAddress({ view: v === "street" ? null : v })} />
+      {modelOpened && network && <ModelMap open={view === "3d"} network={network} {...mapProps} />}
+      <MapViewSwitch
+        view={view}
+        webGpu={webGpu}
+        onChange={(v) => updateAddress({ view: v === "street" ? null : v })}
+        onUnavailable={() => setNotice("The 3D view needs WebGPU, which this browser doesn’t offer.")}
+      />
 
       <div className="pointer-events-none absolute inset-0 flex flex-col justify-between gap-3 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:w-[26.5rem] md:justify-start md:p-4">
         <div className="flex flex-col gap-2">

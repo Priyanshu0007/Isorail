@@ -28,6 +28,8 @@ Light by day and dark at night, following the system setting. Every token is red
 | `hairline` | `#e2e5e9` | `#2d333a` | Dividers |
 | `accent` | `#1d58d0` | `#7ea6ff` | Focus, start marker, the "Go here" action, selection |
 | `accent-soft` | `#e7eefb` | `#1d2940` | Selected list row, text selection |
+| `river` | `#c9d9e6` | `#15283a` | The Yamuna in the 3D view |
+| `place` | `#7a4a1e` | `#e0b586` | Names of public places in the 3D view |
 | `ok` / `danger` | `#1a7f45` / `#b42318` | `#5fd18e` / `#ff8a80` | Official data, disruptions, errors |
 
 Line colours come from the data (`Line.color`), never from tokens. A line is never shown by colour alone: `LineBadge` pairs it with its code and name.
@@ -56,14 +58,26 @@ Geist Sans throughout, one family. Product scale: 26/22px for the trip time and 
 
 ## Diagram view
 
-`/map` has two views, switched by **MapViewSwitch** (top right; above the sheet on phones) and kept in the address as `view=diagram`. Search, panels, trips and picked lines are the same in both.
+`/map` has three views, switched by **MapViewSwitch** (top right; above the sheet on phones) and kept in the address as `view=diagram` or `view=3d`. Search, panels, trips and picked lines are the same in both.
 
 - **DiagramMap** draws the landing page's schematic, edge to edge, on `diagram` (white by day, `bg` at night). Drag, pinch, scroll, arrow keys and plus or minus move it; a drag glides to a stop and resists past the edge. Reduced motion skips the glides.
 - Lines have their full colour until a trip or a picked line fades the rest to 26%. Interchanges are ringed in `ink`, other stops are dots.
+- **Walks** between two stations (Sector 52 to Sector 51) are dotted in `ink` in every view, and both stations are ringed as places to change. On a trip the walk is dotted on the map and on the steps rail, never a line colour.
 - Badges sit past the free ends of each line and in gaps wide enough to hold one.
 - Names keep their size while the diagram zooms and are placed again when it stops. Zoomed out, only interchanges and ends are named, and a tap between stops picks the line.
 - Drawing shared with the landing page lives in `src/components/SchematicTrack.tsx`, the layout in `src/lib/metro/schematic.ts`, and name placement in `src/lib/metro/schematic-labels.ts`.
 - The street map loads on first use, then waits behind the diagram, so switching back is instant.
+
+## 3D view
+
+The diagram as a model on a table, drawn with TypeGPU (`ModelMap`, engine in `src/app/map/_lib/model/`). It is offered only where the browser has a working WebGPU adapter: elsewhere the option is greyed out and says why, and `view=3d` shows the diagram.
+
+- The lines lie **flat**, on the diagram's own geometry. Depth comes from the camera, soft shadows and the buildings, never from raising a line. The floor is plain: no reflections and no coloured glow.
+- It opens as the flat diagram, then leans back. Drag moves it, right-drag or twist turns and tilts it, pinch, scroll and plus or minus zoom; Shift with the arrow keys turns it. Reduced motion skips the opening, the glides and the train ride.
+- **Public places** are small buildings by kind, each beside its nearest station on the side where it really is. None stand at the opening zoom, and their data is only fetched on the way in: the best known come up first, then the rest, and only around the spot the rider zooms into (`ZoomSpot`), never across the whole view. On a trip or a picked line, only the places along it stand, again once the rider zooms in. "Places nearby" switches them off, and the choice is remembered.
+- Place names use `place`, so they are never taken for stations. Hovering a building names it and its station; tapping it opens the station.
+- A trip draws itself, then a train runs along it once, within 5 s. "Run the train again" repeats it.
+- Names, badges and markers are HTML and SVG over the canvas, placed by the same code as the diagram's. It draws only when something changes, at no more than 2 device pixels per pixel.
 
 ## Components
 
@@ -71,7 +85,7 @@ Geist Sans throughout, one family. Product scale: 26/22px for the trip time and 
 - **StationField**: an ARIA combobox. `look="box"` is the planner's filled field; `look="line"` is the landing page's underlined one. It ranks matches on name prefix, then word prefix, then substring, and accepts DMRC station codes. The starting field offers "Nearest station to me" first.
 - **Trip details sheet**: a bottom sheet on phones, collapsed to its summary with a "Show steps" control; a left column under the search card on desktop.
 - **JourneySteps**: a vertical rail in each leg's line colour, with `ink`-ringed nodes at the start, each change and the destination. Intermediate stops expand per leg.
-- **MapControls**: bottom right. Nearest station and whole network everywhere; zoom buttons on desktop only.
+- **MapControls**: bottom right. Nearest station and whole network everywhere; zoom buttons on desktop only. The 3D view adds turn, "Places nearby" and, on a trip, the train.
 - **MapTooltip**: a station's name and line badges, or a line's badge, name and station count.
 - **StationCard**: shown when a station on the map is tapped; offers Start here / Go here, and opens any line that serves it.
 - **LineCard**: a picked line's terminals, status and every station in order on a rail in its colour, with badges where you can change.
@@ -92,5 +106,7 @@ Station signage: white ground, a deep blue band, big friendly headlines, and DMR
 - **LineStrips**: every line as a strip with one dot per station, opening `/map?line=…`.
 
 ## Honesty rules
+
+The Aqua Line's times and fares are NMRC's own. A trip on both operators shows one total and says it takes two tickets, with each price.
 
 When DMRC's planner did not answer, the time and fare are labelled "Estimated", with a one-line reason. Airport Express fares are never estimated; they show "Fare n/a".

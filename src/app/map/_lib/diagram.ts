@@ -1,10 +1,26 @@
-// What the diagram view needs beyond the shared schematic: finding things under a pointer, and
-// placing the line badges.
-import type { Line } from "@/lib/metro/types";
-import type { Pt, Schematic } from "@/lib/metro/schematic";
-import type { Box } from "@/lib/metro/schematic-labels";
+// What the diagram and its 3D model need beyond the shared schematic: finding things under a
+// pointer, and placing the names and line badges.
+import type { Pt, Schematic, SchematicLeg } from "@/lib/metro/schematic";
+import { placeLabels, type Box, type Label, type LabelRequest, type View } from "@/lib/metro/schematic-labels";
+import { journeyStations } from "@/lib/metro/journey-parts";
+import type { Journey, Line, NetworkResponse } from "@/lib/metro/types";
+import type { TextMeasurer } from "@/lib/text-measurer";
 
-import type { Area } from "./use-pan-zoom";
+import type { Area, Insets } from "./use-pan-zoom";
+
+export const TEXT_PX = 13;
+/** From this zoom there is room to name, and to tap, every station. */
+export const NAME_ALL_K = 22;
+/** Central Delhi, where a phone opens: the whole network would be too small to read there. */
+export const CENTRE: Area = { x1: 15, x2: 30, y1: 9, y2: 25 };
+/** The track's width in pixels at a zoom. */
+export const strokeAt = (k: number) => Math.min(14, Math.max(3.5, k * 0.28));
+
+/** Desktop has the panel on one side; a phone splits its spare width between both. */
+export function freeInsets(padding: Partial<Insets>, phoneSides = { left: 84, right: 112 }): Insets {
+  const free = { top: 0, right: 0, bottom: 0, left: 0, ...padding };
+  return window.innerWidth >= 768 ? free : { ...free, ...phoneSides };
+}
 
 export function areaOf(points: Pt[]): Area {
   const xs = points.map((p) => p[0]);
@@ -19,7 +35,7 @@ function distanceToSection([px, py]: Pt, [ax, ay]: Pt, [bx, by]: Pt): number {
   return Math.hypot(px - ax - dx * t, py - ay - dy * t);
 }
 
-const distanceToTrack = (at: Pt, points: Pt[]) =>
+export const distanceToTrack = (at: Pt, points: Pt[]) =>
   points.reduce((min, p, i) => (i === 0 ? min : Math.min(min, distanceToSection(at, points[i - 1]!, p))), Infinity);
 
 /** The closest station within `reach`; plain stops, which sit close together, can have a shorter one. */
@@ -100,4 +116,64 @@ export function badgeSpots(schematic: Schematic, lines: Line[], k: number): Badg
     }
   }
   return spots;
+}
+
+/** The stations ringed in full ink: a trip's ends and changes, or the places to change. */
+export function strongStations(schematic: Schematic, trip: Journey | null, focus: Line | undefined): Set<string> {
+  if (trip) return journeyStations(trip).nodes;
+  const on = focus && new Set(focus.stationIds);
+  return new Set([...schematic.stations.values()].filter((s) => s.interchange && (!on || on.has(s.id))).map((s) => s.id));
+}
+
+interface NameStations {
+  schematic: Schematic;
+  network: NetworkResponse;
+  journey: Journey | null;
+  legs: SchematicLeg[] | null;
+  focusId: string | null;
+  toId: string | null;
+  badges: BadgeSpot[];
+  /** Other things names keep off. */
+  blocked?: Box[];
+  measure: TextMeasurer;
+  /** The area names may use. */
+  view: View;
+  /** The size of a pixel in the schematic's units: 1 for one that is already in pixels. */
+  px: number;
+  /** The zoom, which decides who is named. */
+  k: number;
+  /** Around a trip, name only the places to change. */
+  quiet?: boolean;
+}
+
+/** Names as many stations as fit, the most useful first. */
+export function nameStations(options: NameStations): Label[] {
+  const { schematic, network, journey, legs, focusId, toId, badges, measure, view, px, k, quiet } = options;
+  const { all: trip, nodes: changes } = journey && legs ? journeyStations(journey) : { all: null, nodes: null };
+  const onLine = focusId ? new Set(network.lines.find((l) => l.id === focusId)?.stationIds) : null;
+
+  const requests = network.stations.flatMap((s): LabelRequest[] => {
+    const station = schematic.stations.get(s.id);
+    if (!station) return [];
+    const { interchange, terminus } = station;
+    const rank = (): number | null => {
+      if (trip && journey) {
+        if (s.id === journey.fromStationId || s.id === journey.toStationId) return 0;
+        if (changes!.has(s.id)) return 1;
+        if (trip.has(s.id)) return 2;
+        if (quiet) return interchange ? 3 : null;
+      } else if (onLine) {
+        // The line's ends and changes first, then as many stops as fit.
+        return onLine.has(s.id) ? (interchange || terminus ? 2 : 3) : null;
+      }
+      return interchange ? 3 : terminus ? 4 : k >= NAME_ALL_K ? 5 : null;
+    };
+    const r = rank();
+    return r === null ? [] : [{ id: s.id, name: s.name, rank: r, insist: r === 2 || (interchange && !trip && k >= 10) }];
+  });
+
+  const pin = toId ? schematic.stations.get(toId)?.at[0] : undefined;
+  const blocked = [...badges.map((b) => badgeBox(b, 1 / px)), ...(options.blocked ?? [])];
+  if (pin) blocked.push({ x1: pin[0] - 14 * px, x2: pin[0] + 14 * px, y1: pin[1] - 38 * px, y2: pin[1] });
+  return placeLabels(schematic, legs ?? [], requests, view, TEXT_PX * px, (strokeAt(k) + 5) * px, measure, blocked);
 }

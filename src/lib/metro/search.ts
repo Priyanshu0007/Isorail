@@ -3,6 +3,7 @@
 interface Searchable {
   name: string;
   code?: string | null;
+  area?: string | null;
 }
 
 const normalise = (text: string) =>
@@ -15,7 +16,7 @@ const normalise = (text: string) =>
 /**
  * Stations matching a free-text query, best first: the name starts with the
  * query (or the query is the DMRC code), then a word starts with it, then it
- * appears anywhere. An empty query returns every station alphabetically.
+ * appears anywhere, then the station is in a town by that name. An empty query returns every station alphabetically.
  */
 export function searchStations<T extends Searchable>(stations: T[], query: string, limit = 40): T[] {
   const q = normalise(query);
@@ -30,6 +31,7 @@ export function searchStations<T extends Searchable>(stations: T[], query: strin
     if (name.startsWith(q) || code === q) score = 0;
     else if (` ${name}`.includes(` ${q}`)) score = 1;
     else if (name.includes(q) || name.replace(/ /g, "").includes(q.replace(/ /g, ""))) score = 2;
+    else if (station.area && normalise(station.area).startsWith(q)) score = 3;
     else continue;
     scored.push({ station, score });
   }

@@ -131,7 +131,7 @@ export function MetroMap(props: MetroMapProps) {
 
   const geo = useMemo(() => (network ? networkGeo(network) : null), [network]);
   const route = useMemo(
-    () => (network && geo && journey && journey.legs.length > 0 ? routeGeo(network, geo.tracks, journey) : null),
+    () => (network && geo && journey && journey.legs.length + journey.walks.length > 0 ? routeGeo(network, geo.tracks, journey) : null),
     [network, geo, journey],
   );
   // The map wins over the panel when both report a hover.
@@ -244,6 +244,7 @@ export function MetroMap(props: MetroMapProps) {
     const map = mapRef.current;
     if (!map || !geo || !ready) return;
     map.getSource<GeoJSONSource>("net-lines")?.setData(geo.lines);
+    map.getSource<GeoJSONSource>("net-walks")?.setData(geo.walks);
     map.getSource<GeoJSONSource>("net-stations")?.setData(geo.stations);
     map.getSource<GeoJSONSource>("net-badges")?.setData(geo.badges);
   }, [geo, ready, styleVersion]);
@@ -269,6 +270,7 @@ export function MetroMap(props: MetroMapProps) {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
+    map.getSource<GeoJSONSource>("route-walks")?.setData(route?.walks ?? emptyFC());
     const legs = map.getSource<GeoJSONSource>("route-legs");
     const stops = map.getSource<GeoJSONSource>("route-stops");
     if (!route) {
@@ -319,8 +321,9 @@ export function MetroMap(props: MetroMapProps) {
   }, [network, ready]);
 
   useEffect(() => {
-    if (route && ready) cameraRef.current.frame(route.points, 14);
-  }, [route, ready]);
+    // A walk alone is short: closer in, its two names have room.
+    if (route && ready) cameraRef.current.frame(route.points, journey?.legs.length === 0 ? 16 : 14);
+  }, [route, ready, journey]);
 
   useEffect(() => {
     if (ready && focusPoints.length > 0) cameraRef.current.frame(focusPoints, 13);

@@ -5,10 +5,10 @@ import "server-only";
 import { createDmrcClient, DmrcError, type DmrcRouteMode } from "./dmrc/client";
 import { formatStationName, LINE_ID_BY_DMRC_CODE } from "./dmrc/names";
 import type { DmrcRoute } from "./dmrc/schemas";
-import { estimateFare } from "./fare";
+import { estimateFare, nmrcFare } from "./fare";
 import { getNetwork } from "./network";
-import { findRoute } from "./routing";
-import type { Journey, JourneyLeg, NetworkMap, NetworkStatus, RouteMode } from "./types";
+import { findRoute, INTERCHANGE_S, type PlannedRoute } from "./routing";
+import type { Journey, JourneyLeg, NetworkMap, NetworkStatus, Operator, RouteMode } from "./types";
 
 const dmrc = createDmrcClient();
 
@@ -67,12 +67,15 @@ function parseDuration(text: string): number {
 const countStops = (legs: { stationIds: string[] }[]) =>
   legs.reduce((n, l) => n + l.stationIds.length - 1, 0);
 
+/** The part of a trip that DMRC runs, as its planner answered it. */
+interface DmrcPart {
+  legs: JourneyLeg[];
+  fare: number;
+  durationS: number;
+}
+
 /** Converts DMRC's planner answer to our ids, or null if it names stations we don't know. */
-function fromDmrcRoute(
-  map: NetworkMap,
-  route: DmrcRoute,
-  base: Pick<Journey, "fromStationId" | "toStationId" | "mode">,
-): Journey | null {
+function fromDmrcRoute(map: NetworkMap, route: DmrcRoute): DmrcPart | null {
   const idByCode = new Map(map.stations.filter((s) => s.code).map((s) => [s.code!, s.id]));
   const idByName = new Map(map.stations.map((s) => [s.name.toLowerCase(), s.id]));
 
@@ -101,44 +104,56 @@ function fromDmrcRoute(
       platform: leg.platform_name ?? null,
     });
   }
+  return { legs, fare: route.fare, durationS: parseDuration(route.total_time) };
+}
+
+const operatorOf = (map: NetworkMap, lineId: string): Operator =>
+  map.lines.find((l) => l.id === lineId)?.operator ?? "DMRC";
+
+/**
+ * A planned route as the API's answer. The two operators meet at one walk, so a trip has at most one
+ * part with each; `live` is DMRC's own answer for its part.
+ */
+function toJourney(
+  map: NetworkMap,
+  base: Pick<Journey, "fromStationId" | "toStationId" | "mode">,
+  route: PlannedRoute,
+  live: DmrcPart | null,
+): Journey {
+  const now = new Date();
+  const byDmrc = route.legs.filter((l) => operatorOf(map, l.lineId) === "DMRC");
+  const planned = route.legs.map(({ lineId, stationIds, durationS, towards }): JourneyLeg => {
+    return { lineId, stationIds, durationS, towards, platform: null };
+  });
+  const legs = live
+    ? planned.flatMap((leg, i) => (route.legs[i] === byDmrc[0] ? live.legs : byDmrc.includes(route.legs[i]!) ? [] : [leg]))
+    : planned;
+
+  const tickets = [...new Set(route.legs.map((l) => operatorOf(map, l.lineId)))].map((operator) => {
+    if (operator === "NMRC") {
+      return { operator, amount: nmrcFare(countStops(route.legs.filter((l) => !byDmrc.includes(l))), now) };
+    }
+    if (live) return { operator, amount: live.fare };
+    // Airport Express is priced on its own, and those fares aren't in the slabs.
+    if (byDmrc.some((l) => l.lineId === "airport-express")) return null;
+    return { operator, amount: estimateFare(byDmrc.reduce((sum, l) => sum + l.distanceM, 0), now) };
+  });
+  const known = tickets.length > 0 && tickets.every((t) => t !== null);
+  const estimated = byDmrc.length > 0 && !live;
+  const dmrcS = byDmrc.reduce((sum, l) => sum + l.durationS, 0) + Math.max(0, byDmrc.length - 1) * INTERCHANGE_S;
 
   return {
     ...base,
-    source: "dmrc",
-    fare: { amount: route.fare, currency: "INR", estimated: false },
-    durationS: parseDuration(route.total_time),
-    distanceM: null,
+    source: estimated ? "estimate" : "official",
+    fare: known
+      ? { amount: tickets.reduce((sum, t) => sum + t.amount, 0), currency: "INR", estimated, tickets }
+      : null,
+    durationS: live ? route.durationS - dmrcS + live.durationS : route.durationS,
+    distanceM: live ? null : route.distanceM,
     stationCount: countStops(legs),
     interchanges: Math.max(0, legs.length - 1),
     legs,
-    plannedAt: new Date().toISOString(),
-  };
-}
-
-function estimateJourney(
-  map: NetworkMap,
-  base: Pick<Journey, "fromStationId" | "toStationId" | "mode">,
-): Journey {
-  const route = findRoute(map, base.fromStationId, base.toStationId, base.mode);
-  const now = new Date();
-  const usesAirportExpress = route.legs.some((l) => l.lineId === "airport-express");
-  return {
-    ...base,
-    source: "estimate",
-    fare: usesAirportExpress
-      ? null
-      : { amount: estimateFare(route.distanceM, now), currency: "INR", estimated: true },
-    durationS: route.durationS,
-    distanceM: route.distanceM,
-    stationCount: countStops(route.legs),
-    interchanges: route.interchanges,
-    legs: route.legs.map((l) => ({
-      lineId: l.lineId,
-      stationIds: l.stationIds,
-      durationS: l.durationS,
-      towards: l.towards,
-      platform: null,
-    })),
+    walks: route.walks,
     plannedAt: now.toISOString(),
   };
 }
@@ -156,24 +171,24 @@ export async function planJourney(
   const map = getNetwork();
   const base = { fromStationId, toStationId, mode };
   // Validates the stations and gives the fallback in one step.
-  const estimate = estimateJourney(map, base);
-  if (!live || fromStationId === toStationId) return estimate;
+  const route = findRoute(map, fromStationId, toStationId, mode);
+
+  // DMRC only plans on its own lines: ask it for the stretch between the first and the last of them.
+  const byDmrc = route.legs.filter((l) => operatorOf(map, l.lineId) === "DMRC");
+  const codeOf = (id: string | undefined) => map.stations.find((s) => s.id === id)?.code;
+  const from = codeOf(byDmrc[0]?.stationIds[0]);
+  const to = codeOf(byDmrc.at(-1)?.stationIds.at(-1));
+  if (!live || !from || !to) return toJourney(map, base, route, null);
 
   const key = `${fromStationId}:${toStationId}:${mode}`;
   const cached = journeyCache.get(key);
   if (cached) return cached;
 
-  const from = map.stations.find((s) => s.id === fromStationId)!;
-  const to = map.stations.find((s) => s.id === toStationId)!;
-  if (from.code && to.code) {
-    const route = await tryDmrc(() => dmrc.route(from.code!, to.code!, DMRC_MODES[mode]));
-    const live = route ? fromDmrcRoute(map, route, base) : null;
-    if (live) {
-      journeyCache.set(key, live);
-      return live;
-    }
-  }
-  return estimate;
+  const answer = await tryDmrc(() => dmrc.route(from, to, DMRC_MODES[mode]));
+  const part = answer && fromDmrcRoute(map, answer);
+  const journey = toJourney(map, base, route, part);
+  if (part) journeyCache.set(key, journey);
+  return journey;
 }
 
 /** DMRC's live service status per line, or `available: false` when DMRC can't be reached. */

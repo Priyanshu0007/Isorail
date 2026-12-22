@@ -52,7 +52,7 @@ src/
 
 ## Metro data and API
 
-- `src/lib/metro/` holds the Delhi Metro network (`data/delhi-dmrc.ts`), offline routing, fares, and `dmrc/`, the wrapper around DMRC's undocumented backend. That backend sits behind Cloudflare and often blocks servers, so every DMRC call must have a fallback to the bundled network (`service.ts`).
+- `src/lib/metro/` holds the Delhi Metro network (`data/delhi-dmrc.ts`) and NMRC's Aqua Line (`data/nmrc-aqua.ts`), offline routing, fares, and `dmrc/`, the wrapper around DMRC's undocumented backend. That backend sits behind Cloudflare and often blocks servers, so every DMRC call must have a fallback to the bundled network (`service.ts`).
 - The UI reads data only through the REST routes in `src/app/api/`; `GET /api` lists them. Client components import types from `src/lib/metro/types.ts`, never server modules.
 - `PRODUCT.md` holds the product facts and `DESIGN.md` the visual system. Read both before UI work.
 

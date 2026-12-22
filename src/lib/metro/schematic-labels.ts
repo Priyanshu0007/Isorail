@@ -47,7 +47,7 @@ const SIDES: { dx: -1 | 0 | 1; dy: -1 | 0 | 1; cost: number }[] = [
 ];
 
 /** The ways a name can be set: on one line, or broken into the two most even halves. */
-function settings(name: string): string[][] {
+export function nameLines(name: string): string[][] {
   const words = name.replace(/ \([^)]{7,}\)$/, "").split(" ");
   const whole = words.join(" ");
   if (words.length === 1) return [[whole]];
@@ -68,7 +68,7 @@ function settings(name: string): string[][] {
   return whole.length <= 18 ? [best, [whole]] : [best];
 }
 
-const overlaps = (a: Box, b: Box) => a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1;
+export const overlaps = (a: Box, b: Box) => a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1;
 
 /** Covering the chosen trip is this much worse than covering a faded line. */
 const TRIP_WEIGHT = 4;
@@ -91,7 +91,7 @@ export function placeLabels(
   // Track as points no further apart than a character, so a box can count what it covers.
   const track: { p: Pt; weight: number }[] = [];
   const paths = [
-    ...schematic.lines.map((l) => ({ points: l.points, weight: 1 })),
+    ...[...schematic.lines, ...schematic.walks].map((l) => ({ points: l.points, weight: 1 })),
     ...trip.map((l) => ({ points: l.points, weight: TRIP_WEIGHT })),
   ];
   for (const { points, weight } of paths) {
@@ -124,7 +124,7 @@ export function placeLabels(
 
     let best: { score: number; box: Box; dx: -1 | 0 | 1; lines: string[] } | null = null;
 
-    const options = settings(name).flatMap((lines, i) => SIDES.map((side) => ({ ...side, lines, cost: side.cost + i * 0.4 })));
+    const options = nameLines(name).flatMap((lines, i) => SIDES.map((side) => ({ ...side, lines, cost: side.cost + i * 0.4 })));
     for (const { dx, dy, cost, lines } of options) {
       const width = Math.max(...lines.map((l) => measure(l, rank <= 1))) * size;
       const height = lines.length * leading;

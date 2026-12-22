@@ -1,7 +1,8 @@
 // Turns API data into the GeoJSON the map draws.
 import type { Feature, FeatureCollection } from "geojson";
 
-import type { Journey, LatLng, Line, NetworkResponse, Station } from "@/lib/metro/types";
+import { journeyParts, journeyStations } from "@/lib/metro/journey-parts";
+import type { Journey, LatLng, Line, NetworkResponse, Station, WalkLink } from "@/lib/metro/types";
 
 import { buildTracks, partialPaths, type Coord, type Tracks } from "./track";
 
@@ -14,6 +15,7 @@ export const lineToken = (lineId: string) => `|${lineId}|`;
 export interface NetworkGeo {
   tracks: Tracks;
   lines: FeatureCollection;
+  walks: FeatureCollection;
   stations: FeatureCollection;
   /** One point per line for its badge, where the line has most room. */
   badges: FeatureCollection;
@@ -31,7 +33,8 @@ export function networkGeo(network: NetworkResponse): NetworkGeo {
   const termini = new Set(network.lines.flatMap((l) => [l.stationIds[0]!, l.stationIds.at(-1)!]));
   const tracks = buildTracks(network.lines, stationsById);
 
-  const isInterchange = (s: Station) => new Set(s.platforms.map((p) => p.lineId)).size > 1;
+  const walkedTo = new Set(network.walks.flatMap((w) => [w.fromStationId, w.toStationId]));
+  const isInterchange = (s: Station) => walkedTo.has(s.id) || new Set(s.platforms.map((p) => p.lineId)).size > 1;
   const named = network.stations
     .filter((s) => isInterchange(s) || termini.has(s.id))
     .map((s) => toLngLat(s.location));
@@ -46,6 +49,10 @@ export function networkGeo(network: NetworkResponse): NetworkGeo {
         properties: { id: line.id, code: line.code, color: line.color },
         geometry: { type: "LineString", coordinates: tracks.line(line.id) },
       })),
+    },
+    walks: {
+      type: "FeatureCollection",
+      features: network.walks.map((w) => walkFeature(w, stationsById)),
     },
     badges: {
       type: "FeatureCollection",
@@ -78,6 +85,15 @@ export function networkGeo(network: NetworkResponse): NetworkGeo {
   };
 }
 
+const walkFeature = ({ fromStationId, toStationId }: WalkLink, stationsById: Map<string, Station>): Feature => ({
+  type: "Feature",
+  properties: {},
+  geometry: {
+    type: "LineString",
+    coordinates: [fromStationId, toStationId].map((id) => toLngLat(stationsById.get(id)!.location)),
+  },
+});
+
 /**
  * A spot for each line's badge: the middle of the section with the most room around it,
  * away from named stations, other lines and the badges already placed.
@@ -105,6 +121,7 @@ function badgeSpots(lines: Line[], tracks: Tracks, named: Coord[]): Map<string, 
 export interface RouteGeo {
   /** The legs, drawn up to `fraction` of the whole trip. */
   legsAt: (fraction: number) => FeatureCollection;
+  walks: FeatureCollection;
   stops: FeatureCollection;
   points: LatLng[];
 }
@@ -112,12 +129,12 @@ export interface RouteGeo {
 export function routeGeo(network: NetworkResponse, tracks: Tracks, journey: Journey): RouteGeo {
   const stationsById = new Map(network.stations.map((s) => [s.id, s]));
   const linesById = new Map(network.lines.map((l) => [l.id, l]));
-  const changeIds = new Set(journey.legs.slice(1).map((l) => l.stationIds[0]!));
+  const { nodes: changeIds } = journeyStations(journey);
   const paths = journey.legs.map((leg) => tracks.through(leg.lineId, leg.stationIds));
 
   const stops = new Map<string, Feature>();
   const points: LatLng[] = [];
-  for (const leg of journey.legs) {
+  for (const leg of journeyParts(journey)) {
     for (const id of leg.stationIds) {
       if (stops.has(id)) continue;
       const station = stationsById.get(id)!;
@@ -129,7 +146,7 @@ export function routeGeo(network: NetworkResponse, tracks: Tracks, journey: Jour
           id,
           name: mapName(station.name),
           role: isEnd ? "end" : changeIds.has(id) ? "change" : "stop",
-          color: linesById.get(leg.lineId)?.color ?? "#888888",
+          color: (leg.kind === "ride" && linesById.get(leg.lineId)?.color) || "#888888",
         },
         geometry: { type: "Point", coordinates: toLngLat(station.location) },
       });
@@ -138,6 +155,10 @@ export function routeGeo(network: NetworkResponse, tracks: Tracks, journey: Jour
 
   return {
     points,
+    walks: {
+      type: "FeatureCollection",
+      features: journey.walks.map((w) => walkFeature(w, stationsById)),
+    },
     stops: { type: "FeatureCollection", features: [...stops.values()] },
     legsAt: (fraction) => ({
       type: "FeatureCollection",
@@ -156,10 +177,13 @@ export function routeGeo(network: NetworkResponse, tracks: Tracks, journey: Jour
   };
 }
 
-/** True when a set of points runs more north–south than east–west. */
+/**
+ * True when a set of points runs more north–south than east–west. Names are wide, so a diagonal
+ * counts too: beside it they stay clear of the track, above or below it they would lie across.
+ */
 export function runsNorthSouth(points: LatLng[]): boolean {
   const [[west, south], [east, north]] = lngLatBounds(points);
-  return north - south > (east - west) * Math.cos((south * Math.PI) / 180);
+  return north - south > 0.7 * (east - west) * Math.cos((south * Math.PI) / 180);
 }
 
 export function lngLatBounds(points: LatLng[]): [Coord, Coord] {
