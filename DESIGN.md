@@ -1,6 +1,11 @@
 # Design
 
-The visual system of Isorail's journey planner, as built. Tokens live in `src/app/globals.css`; components in `src/app/_components/`.
+The visual system of Isorail, as built. Tokens live in `src/app/globals.css`. There are two worlds that share token names:
+
+- **The planner** (`/map`, `src/app/map/_components/`): everything below up to "Landing page".
+- **The landing page** (`/`, `src/app/(marketing)/_components/`): station signage, described in "Landing page".
+
+`LineBadge` and `StationField` serve both and live in `src/components/`.
 
 ## Principle
 
@@ -38,18 +43,41 @@ Geist Sans throughout, one family. Product scale: 26/22px for the trip time and 
 ## Map (MapLibre GL + OpenFreeMap)
 
 - Basemap: OpenFreeMap Positron (light) or Dark.
-- Network: each line in its colour over a `surface` casing. Stations are `surface` dots ringed in their line colour; interchanges are larger and ringed in `ink`. Labels show interchanges from zoom 10.5 and every station from 12.5.
-- Route (the signature move): the chosen route is redrawn thicker in each leg's line colour, and the rest of the network fades to 18%. Changes and both ends get `ink` rings and bold labels.
-- Markers: the start is a `surface` dot with a thick `accent` ring; the destination is an `ink` pin.
+- Dark basemap: motorways and runways are repainted from pure black to `surface-2`, and place names drop to 55%, so the metro stays the loudest thing on the map.
+- Network: each line is a smooth curve through its stations, in its colour over a `surface` casing. Stations are `surface` dots ringed in their line colour; interchanges are larger and ringed in `ink`.
+- Badges: every line carries its code badge on the map, placed where it has most room, and repeated along the line from zoom 12. A line is never identified by colour alone.
+- Names: interchanges and termini at every zoom, every station from 12. Long asides in brackets are dropped on the map only.
+- Hover (pointer devices): the line thickens or the station grows, and a tooltip names it. Hovering a row in the panel lights up the same thing on the map.
+- Focused line: clicking a line, on the map or in the list, fades the rest to 16%, names every station beside the line and opens its station list.
+- Route (the signature move): the chosen route draws itself from start to destination (900 ms, skipped under reduced motion), thicker, in each leg's line colour, with small arrows for the direction of travel. The rest of the network fades to 18%. Changes and both ends get `ink` rings and bold labels.
+- Markers: the start is a `surface` dot with a thick `accent` ring; the destination is an `ink` pin; the rider's own position is a solid `accent` dot.
+- If the street map can't load, the metro draws on a plain `bg` background.
 
 ## Components
 
 - **SearchCard**: the brand, a Fastest / Fewest changes segmented control, two station comboboxes joined by a dot–dotted line–pin glyph column, and a swap button.
-- **StationField**: an ARIA combobox. It ranks matches on name prefix, then word prefix, then substring, and accepts DMRC station codes. The starting field offers "Nearest station to me" first.
+- **StationField**: an ARIA combobox. `look="box"` is the planner's filled field; `look="line"` is the landing page's underlined one. It ranks matches on name prefix, then word prefix, then substring, and accepts DMRC station codes. The starting field offers "Nearest station to me" first.
 - **Trip details sheet**: a bottom sheet on phones, collapsed to its summary with a "Show steps" control; a left column under the search card on desktop.
 - **JourneySteps**: a vertical rail in each leg's line colour, with `ink`-ringed nodes at the start, each change and the destination. Intermediate stops expand per leg.
-- **StationCard**: shown when a station on the map is tapped; offers Start here / Go here.
-- **LinesOverview**: the idle state. It lists every line with its terminals and any live disruption; tapping a line highlights it on the map.
+- **MapControls**: bottom right. Nearest station and whole network everywhere; zoom buttons on desktop only.
+- **MapTooltip**: a station's name and line badges, or a line's badge, name and station count.
+- **StationCard**: shown when a station on the map is tapped; offers Start here / Go here, and opens any line that serves it.
+- **LineCard**: a picked line's terminals, status and every station in order on a rail in its colour, with badges where you can change.
+- **LinesOverview**: the idle state. It lists every line with its terminals and any live disruption; tapping a line opens its LineCard.
+
+## Landing page
+
+Station signage: white ground, a deep blue band, big friendly headlines, and DMRC's line colours as the only other colour. It looks the same by day and night.
+
+- **Tokens**: `[data-world="signage"]` on the layout's wrapper redefines the shared tokens (`ink` is `#10295c`, `surface` and `bg` are white). Never set them on `:root`: Next keeps a page you leave in the DOM, so they would leak onto the map. `band`, `on-band` and `on-band-2` are for the header and footer; `line-yellow` is for drawn lines that aren't a real one.
+- **Type**: Anek Latin (`font-display`) for headlines, station names and times. Geist for the rest, 15px at the smallest outside the diagram.
+- **Shape**: buttons have a 6px radius and are at least 44px tall. The swap button is a circle. No cards and no shadows.
+- **TripFinder**: headline, underlined From and To, the diagram, then the route in words. On phones it is one column in that order; from 1024px the diagram fills the right side and stays put while the text scrolls.
+- **SchematicMap**: every line on a 45° layout (`_lib/schematic.ts`), zoomed to the trip. The trip is in full colour and the rest is mixed down to 26%. A new trip glides the view and draws itself leg by leg; reduced motion skips both. Tapping a station makes it the destination. Names are measured in their real font and placed clear of the track (`_lib/labels.ts`). A new line or station in the data needs a place in `schematic.ts`, which throws if one is missing.
+- **Loops**: a line with `loopsBackTo` (Rapid Metro) is drawn as a loop here and on the city map. Trains run one way round it, so a trip back lights up the other side.
+- **TripResult**: time and fare, where they come from, and a rail in each leg's colour.
+- **HowItWorks**: four stops on a yellow line, vertical on phones and horizontal on desktop.
+- **LineStrips**: every line as a strip with one dot per station, opening `/map?line=…`.
 
 ## Honesty rules
 

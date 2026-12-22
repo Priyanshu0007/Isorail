@@ -63,6 +63,10 @@ function parseDuration(text: string): number {
   return parts.reduce((total, n) => total * 60 + n, 0);
 }
 
+/** Stops ridden. DMRC's own total also counts the starting station, so both sources use this. */
+const countStops = (legs: { stationIds: string[] }[]) =>
+  legs.reduce((n, l) => n + l.stationIds.length - 1, 0);
+
 /** Converts DMRC's planner answer to our ids, or null if it names stations we don't know. */
 function fromDmrcRoute(
   map: NetworkMap,
@@ -104,7 +108,7 @@ function fromDmrcRoute(
     fare: { amount: route.fare, currency: "INR", estimated: false },
     durationS: parseDuration(route.total_time),
     distanceM: null,
-    stationCount: route.stations,
+    stationCount: countStops(legs),
     interchanges: Math.max(0, legs.length - 1),
     legs,
     plannedAt: new Date().toISOString(),
@@ -126,7 +130,7 @@ function estimateJourney(
       : { amount: estimateFare(route.distanceM, now), currency: "INR", estimated: true },
     durationS: route.durationS,
     distanceM: route.distanceM,
-    stationCount: route.legs.reduce((n, l) => n + l.stationIds.length - 1, 0),
+    stationCount: countStops(route.legs),
     interchanges: route.interchanges,
     legs: route.legs.map((l) => ({
       lineId: l.lineId,

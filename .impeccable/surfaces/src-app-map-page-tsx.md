@@ -1,11 +1,11 @@
 ---
 version: 1
-slug: "src-app-page-tsx"
-primary_target: "src/app/page.tsx"
-related_targets: ["src/app/_components"]
+slug: "src-app-map-page-tsx"
+primary_target: "src/app/map/page.tsx"
+related_targets: ["src/app/map/_components"]
 ---
 
-# Journey planner (home, `/`)
+# Journey planner (`/map`)
 
 Mode: Operate. Daily Delhi commuters plan a metro trip on a phone: pick start and destination, read line, direction, changes, time and fare.
 

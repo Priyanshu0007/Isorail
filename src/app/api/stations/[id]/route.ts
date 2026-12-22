@@ -1,5 +1,6 @@
 import { apiError } from "@/app/api/_lib/respond";
 import { getNetwork, toStationSummary } from "@/lib/metro/network";
+import { runningOrder } from "@/lib/metro/running-order";
 import type { StationDetail } from "@/lib/metro/types";
 
 /** `GET /api/stations/{id}`: the station, its lines and the stations either side on each. */
@@ -20,7 +21,7 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/stations/[i
     ...summary,
     platforms: station.platforms,
     neighbours: summary.lineIds.map((lineId) => {
-      const ids = map.lines.find((l) => l.id === lineId)!.stationIds;
+      const ids = runningOrder(map.lines.find((l) => l.id === lineId)!);
       const i = ids.indexOf(id);
       return { lineId, previous: summaryOf(ids[i - 1]), next: summaryOf(ids[i + 1]) };
     }),

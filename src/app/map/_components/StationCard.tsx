@@ -2,21 +2,24 @@
 
 import { X } from "lucide-react";
 
-import { linesOf } from "@/app/_lib/format";
+import { cx } from "@/lib/cx";
+import { linesOf } from "@/lib/format";
 import type { Line, Station } from "@/lib/metro/types";
 
-import { LineBadge } from "./LineBadge";
+import { LineBadge } from "@/components/LineBadge";
 
 interface StationCardProps {
   station: Station;
   linesById: Map<string, Line>;
   onFrom: () => void;
   onTo: () => void;
+  /** Omitted while a trip is planned, when the map shows the route instead of lines. */
+  onShowLine?: (lineId: string) => void;
   onClose: () => void;
 }
 
 /** What tapping a station on the map opens: its lines and directions from or to it. */
-export function StationCard({ station, linesById, onFrom, onTo, onClose }: StationCardProps) {
+export function StationCard({ station, linesById, onFrom, onTo, onShowLine, onClose }: StationCardProps) {
   const lines = linesOf(station, linesById);
   return (
     <div className="px-5 pt-4 pb-5">
@@ -39,13 +42,30 @@ export function StationCard({ station, linesById, onFrom, onTo, onClose }: Stati
         </button>
       </div>
 
-      <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-2">
-        {lines.map((line) => (
-          <li key={line.id} className="flex items-center gap-2 text-[13px] text-ink">
-            <LineBadge line={line} />
-            {line.name.replace(/ \(.*\)$/, "")}
-          </li>
-        ))}
+      <ul className={cx("mt-3 flex flex-wrap gap-y-1", onShowLine ? "-ml-2 gap-x-1" : "gap-x-4")}>
+        {lines.map((line) => {
+          const content = (
+            <>
+              <LineBadge line={line} />
+              <span aria-hidden="true">{line.name.replace(/ \(.*\)$/, "")}</span>
+            </>
+          );
+          return (
+            <li key={line.id}>
+              {onShowLine ? (
+                <button
+                  type="button"
+                  onClick={() => onShowLine(line.id)}
+                  className="flex h-9 items-center gap-2 rounded-lg px-2 text-[13px] text-ink transition-colors hover:bg-surface-2"
+                >
+                  {content}
+                </button>
+              ) : (
+                <span className="flex h-9 items-center gap-2 text-[13px] text-ink">{content}</span>
+              )}
+            </li>
+          );
+        })}
       </ul>
 
       <div className="mt-4 grid grid-cols-2 gap-2">

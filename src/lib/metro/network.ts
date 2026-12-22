@@ -2,6 +2,7 @@ import "server-only";
 
 import { delhiDmrc } from "./data/delhi-dmrc";
 import { boundsOf, haversineM } from "./geo";
+import { runningOrder } from "./running-order";
 import type {
   LineSummary,
   NetworkMap,
@@ -40,6 +41,8 @@ export function buildNetworkMap(source: NetworkSource): NetworkMap {
       else if (!station.platforms.some((p) => p.lineId === line.id))
         problems.push(`station ${stationId} has no platform for line ${line.id}`);
     }
+    if (line.loopsBackTo && !line.stationIds.includes(line.loopsBackTo))
+      problems.push(`line ${line.id} loops back to ${line.loopsBackTo}, which is not on it`);
   }
   for (const station of source.stations) {
     for (const platform of station.platforms) {
@@ -55,7 +58,8 @@ export function buildNetworkMap(source: NetworkSource): NetworkMap {
 
   const segments: Segment[] = [];
   for (const line of source.lines) {
-    const ids = line.isLoop ? [...line.stationIds, line.stationIds[0]!] : line.stationIds;
+    const ids = runningOrder(line);
+    const oneWayFrom = line.loopsBackTo ? ids.indexOf(line.loopsBackTo) : Infinity;
     for (let i = 0; i < ids.length - 1; i++) {
       const from = stationsById.get(ids[i]!)!;
       const to = stationsById.get(ids[i + 1]!)!;
@@ -67,6 +71,7 @@ export function buildNetworkMap(source: NetworkSource): NetworkMap {
         toStationId: to.id,
         distanceM,
         durationS: Math.round(distanceM / RUN_SPEED_MPS) + DWELL_S,
+        oneWay: i >= oneWayFrom,
       });
     }
   }

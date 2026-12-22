@@ -1,21 +1,35 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import { use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { api } from "@/app/_lib/api";
-import { cx } from "@/app/_lib/cx";
+import { api } from "@/lib/api";
+import { cx } from "@/lib/cx";
 import type { Journey, NetworkResponse, NetworkStatus, RouteMode } from "@/lib/metro/types";
 import { ROUTE_MODES } from "@/lib/metro/types";
 
 import { JourneyError, JourneySkeleton, JourneySteps, JourneySummary } from "./JourneyDetails";
+import { LineHeader, LineStations } from "./LineCard";
 import { LinesOverview, OverviewHeader } from "./LinesOverview";
-import { MetroMap } from "./MetroMap";
+import type { MapTarget } from "./MapTooltip";
+import { MetroMap, type Located } from "./MetroMap";
 import { SearchCard } from "./SearchCard";
 import { StationCard } from "./StationCard";
 
-type SearchParams = Record<string, string | string[] | undefined>;
-const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? null;
+const asMode = (v: string | null): RouteMode =>
+  ROUTE_MODES.includes(v as RouteMode) ? (v as RouteMode) : "fastest";
+
+/** Changes part of the address in place. Next re-renders `useSearchParams` from it. */
+function updateAddress(changes: Partial<Record<"from" | "to" | "mode" | "line", string | null>>) {
+  const params = new URLSearchParams(window.location.search);
+  for (const [key, value] of Object.entries(changes)) {
+    if (value) params.set(key, value);
+    else params.delete(key);
+  }
+  const query = params.toString();
+  window.history.replaceState(null, "", query ? `?${query}` : window.location.pathname);
+}
 
 interface JourneyResult {
   key: string;
@@ -23,16 +37,17 @@ interface JourneyResult {
   error?: string;
 }
 
-export function JourneyPlanner({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  const initial = use(searchParams);
-  const [fromId, setFromId] = useState<string | null>(one(initial.from));
-  const [toId, setToId] = useState<string | null>(one(initial.to));
-  const [mode, setMode] = useState<RouteMode>(() => {
-    const m = one(initial.mode);
-    return ROUTE_MODES.includes(m as RouteMode) ? (m as RouteMode) : "fastest";
-  });
+export function JourneyPlanner() {
+  // The address is the only copy of the trip: links can be shared, and since Next keeps this
+  // page alive when the rider leaves it, a link back to another trip can't show the old one.
+  const address = useSearchParams();
+  const fromId = address.get("from");
+  const toId = address.get("to");
+  const mode = asMode(address.get("mode"));
+  const focusLineId = address.get("line");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [focusLineId, setFocusLineId] = useState<string | null>(null);
+  const [highlight, setHighlight] = useState<MapTarget | null>(null);
+  const [located, setLocated] = useState<Located | null>(null);
   const [network, setNetwork] = useState<NetworkResponse | null>(null);
   const [networkError, setNetworkError] = useState<string | null>(null);
   const [networkAttempt, setNetworkAttempt] = useState(0);
@@ -46,6 +61,17 @@ export function JourneyPlanner({ searchParams }: { searchParams: Promise<SearchP
   const sheetRef = useRef<HTMLElement>(null);
   const mainRef = useRef<HTMLElement>(null);
   const toInputRef = useRef<HTMLInputElement>(null);
+
+  // Leaving the page closes whatever was open, so it doesn't cover the next trip.
+  useLayoutEffect(
+    () => () => {
+      setSelectedId(null);
+      setHighlight(null);
+      setNotice(null);
+      setSheet(null);
+    },
+    [],
+  );
 
   // --- Data from the REST API ------------------------------------------------
 
@@ -69,6 +95,7 @@ export function JourneyPlanner({ searchParams }: { searchParams: Promise<SearchP
     return () => ac.abort();
   }, []);
 
+  const linesById = useMemo(() => new Map(network?.lines.map((l) => [l.id, l])), [network]);
   const stationIds = useMemo(() => new Set(network?.stations.map((s) => s.id)), [network]);
   // Ignore ids from a hand-edited URL that don't name a station.
   const from = network && fromId && stationIds.has(fromId) ? fromId : null;
@@ -91,17 +118,6 @@ export function JourneyPlanner({ searchParams }: { searchParams: Promise<SearchP
   const current = result?.key === requestKey ? result : null;
   const journey = current?.journey ?? null;
 
-  // Keep the URL shareable: ?from=…&to=…&mode=…
-  useEffect(() => {
-    if (!network) return;
-    const params = new URLSearchParams();
-    if (from) params.set("from", from);
-    if (to) params.set("to", to);
-    if (mode !== "fastest") params.set("mode", mode);
-    const query = params.toString();
-    window.history.replaceState(null, "", query ? `?${query}` : window.location.pathname);
-  }, [network, from, to, mode]);
-
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => setNotice(null), 5000);
@@ -122,53 +138,73 @@ export function JourneyPlanner({ searchParams }: { searchParams: Promise<SearchP
 
   // --- Actions ----------------------------------------------------------------
 
-  const linesById = useMemo(() => new Map(network?.lines.map((l) => [l.id, l])), [network]);
   const stationsById = useMemo(() => new Map(network?.stations.map((s) => [s.id, s])), [network]);
 
   const chooseFrom = (id: string | null) => {
-    setFromId(id);
+    updateAddress({ from: id, line: null });
     setSelectedId(null);
-    setFocusLineId(null);
+    setHighlight(null);
     if (id && !to) toInputRef.current?.focus();
   };
   const chooseTo = (id: string | null) => {
-    setToId(id);
+    updateAddress({ to: id, line: null });
     setSelectedId(null);
-    setFocusLineId(null);
+    setHighlight(null);
+  };
+  const openStation = (id: string) => {
+    setSelectedId(id);
+    setHighlight(null);
+    // Keep the line open underneath when the station is on it, so closing returns there.
+    if (focusLineId && !linesById.get(focusLineId)?.stationIds.includes(id)) updateAddress({ line: null });
+  };
+  const openLine = (id: string | null) => {
+    updateAddress({ line: id });
+    setSelectedId(null);
+    setHighlight(null);
   };
 
-  const locate = useCallback(async () => {
+  /** Finds the rider's closest station, marks where they are, and hands over the station. */
+  const locate = useCallback(async (onFound: (stationId: string) => void) => {
     if (!("geolocation" in navigator)) {
       setNotice("Location isn’t available in this browser.");
       return;
     }
+    let user: { lat: number; lng: number };
     try {
-      const position = await new Promise<GeolocationPosition>((resolve, reject) =>
+      const { coords } = await new Promise<GeolocationPosition>((resolve, reject) =>
         navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 10_000, maximumAge: 60_000 }),
       );
-      const [nearest] = await api.nearby(position.coords.latitude, position.coords.longitude, 1);
+      user = { lat: coords.latitude, lng: coords.longitude };
+    } catch {
+      setNotice("Couldn’t get your location. Allow location access and try again.");
+      return;
+    }
+    try {
+      const [nearest] = await api.nearby(user.lat, user.lng, 1);
       if (!nearest) return;
       if (nearest.distanceM > 25_000) {
         setNotice("You’re far from the Delhi Metro, so no nearby station was picked.");
         return;
       }
-      setFromId(nearest.id);
+      setLocated({ user, nearest: nearest.location });
+      onFound(nearest.id);
       setNotice(`Nearest station: ${nearest.name}, ${(nearest.distanceM / 1000).toFixed(1)} km away`);
     } catch {
-      setNotice("Couldn’t get your location. Allow location access and try again.");
+      setNotice("Couldn’t look up nearby stations. Check your connection and try again.");
     }
   }, []);
 
   const getPadding = useCallback(() => {
     const card = cardRef.current?.getBoundingClientRect();
     if (window.innerWidth >= 768) {
-      return { top: 64, bottom: 72, left: (card?.right ?? 424) + 64, right: 160 };
+      return { top: 64, bottom: 72, left: (card?.right ?? 424) + 112, right: 160 };
     }
     const sheetTop = sheetRef.current?.getBoundingClientRect().top ?? window.innerHeight * 0.6;
     return {
       top: (card?.bottom ?? 160) + 28,
-      bottom: Math.max(24, window.innerHeight - sheetTop + 28),
-      left: 40,
+      // Clear of the map credit, which sits on top of the sheet.
+      bottom: Math.max(24, window.innerHeight - sheetTop + 60),
+      left: 56,
       // Room for the destination's label, which sits to the right of its pin.
       right: 130,
     };
@@ -177,9 +213,12 @@ export function JourneyPlanner({ searchParams }: { searchParams: Promise<SearchP
   // --- Panel content ------------------------------------------------------------
 
   const selected = selectedId ? stationsById.get(selectedId) : undefined;
+  // A planned trip takes the panel and the map; a focused line waits until it is cleared.
+  const focusLine = focusLineId && !requestKey ? linesById.get(focusLineId) : undefined;
   let sheetKey: string;
   let header: ReactNode = null;
   let body: ReactNode = null;
+  let bodyLabel = "all lines";
 
   if (networkError) {
     sheetKey = "network-error";
@@ -200,6 +239,7 @@ export function JourneyPlanner({ searchParams }: { searchParams: Promise<SearchP
         linesById={linesById}
         onFrom={() => chooseFrom(selected.id)}
         onTo={() => chooseTo(selected.id)}
+        onShowLine={requestKey ? undefined : openLine}
         onClose={() => setSelectedId(null)}
       />
     );
@@ -213,6 +253,7 @@ export function JourneyPlanner({ searchParams }: { searchParams: Promise<SearchP
     );
   } else if (requestKey) {
     sheetKey = "journey";
+    bodyLabel = "steps";
     if (current?.error) {
       header = <JourneyError message={current.error} onRetry={() => setRetry((n) => n + 1)} />;
     } else if (journey) {
@@ -221,6 +262,26 @@ export function JourneyPlanner({ searchParams }: { searchParams: Promise<SearchP
     } else {
       header = <JourneySkeleton />;
     }
+  } else if (focusLine) {
+    sheetKey = `line:${focusLine.id}`;
+    bodyLabel = "stations";
+    header = (
+      <LineHeader
+        line={focusLine}
+        status={status?.lines.find((l) => l.lineId === focusLine.id)}
+        stationsById={stationsById}
+        onClose={() => openLine(null)}
+      />
+    );
+    body = (
+      <LineStations
+        line={focusLine}
+        linesById={linesById}
+        stationsById={stationsById}
+        onPick={openStation}
+        onHover={(id) => setHighlight(id ? { kind: "station", id } : null)}
+      />
+    );
   } else {
     sheetKey = "overview";
     header = <OverviewHeader network={network} status={status} />;
@@ -228,8 +289,8 @@ export function JourneyPlanner({ searchParams }: { searchParams: Promise<SearchP
       <LinesOverview
         network={network}
         status={status}
-        focusLineId={focusLineId}
-        onFocusLine={setFocusLineId}
+        onOpenLine={openLine}
+        onHoverLine={(id) => setHighlight(id ? { kind: "line", id } : null)}
       />
     );
   }
@@ -244,13 +305,14 @@ export function JourneyPlanner({ searchParams }: { searchParams: Promise<SearchP
         fromId={from}
         toId={to}
         selectedId={selectedId}
-        focusLineId={focusLineId}
+        focusLineId={focusLine?.id ?? null}
+        highlight={highlight}
+        located={located}
         getPadding={getPadding}
-        onStationClick={(id) => {
-          setSelectedId(id);
-          setFocusLineId(null);
-        }}
-        onBackgroundClick={() => setSelectedId(null)}
+        onStationClick={openStation}
+        onLineClick={openLine}
+        onBackgroundClick={() => (selectedId ? setSelectedId(null) : openLine(null))}
+        onLocate={() => locate(openStation)}
       />
 
       <div className="pointer-events-none absolute inset-0 flex flex-col justify-between gap-3 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:w-[26.5rem] md:justify-start md:p-4">
@@ -265,12 +327,9 @@ export function JourneyPlanner({ searchParams }: { searchParams: Promise<SearchP
             mode={mode}
             onFromChange={chooseFrom}
             onToChange={chooseTo}
-            onSwap={() => {
-              setFromId(to);
-              setToId(from);
-            }}
-            onModeChange={setMode}
-            onLocate={locate}
+            onSwap={() => updateAddress({ from: to, to: from })}
+            onModeChange={(m) => updateAddress({ mode: m === "fastest" ? null : m })}
+            onLocate={() => locate((id) => updateAddress({ from: id }))}
             toInputRef={toInputRef}
           />
           {notice && (
@@ -299,7 +358,7 @@ export function JourneyPlanner({ searchParams }: { searchParams: Promise<SearchP
               <span className="h-1 w-10 rounded-full bg-surface-3" />
             </button>
           )}
-          <div className="min-h-0 overflow-y-auto overscroll-contain">
+          <div key={sheetKey} className="min-h-0 overflow-y-auto overscroll-contain">
             {header}
             {body && (
               <button
@@ -309,7 +368,7 @@ export function JourneyPlanner({ searchParams }: { searchParams: Promise<SearchP
                 className="-mt-1 mb-2 ml-3 flex h-9 items-center gap-1 rounded-full px-2 text-[13px] font-medium text-accent hover:bg-accent-soft md:hidden"
               >
                 <ChevronDown className={cx("size-4 transition-transform", !expanded && "rotate-180")} />
-                {expanded ? "Hide" : "Show"} {sheetKey === "journey" ? "steps" : "all lines"}
+                {expanded ? "Hide" : "Show"} {bodyLabel}
               </button>
             )}
             {body && (

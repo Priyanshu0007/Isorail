@@ -114,7 +114,7 @@ function buildGraph(map: NetworkMap, interchangeCost: number): Map<NodeId, Edge[
     const a = nodeId(s.fromStationId, s.lineId);
     const b = nodeId(s.toStationId, s.lineId);
     addEdge(a, b, s.durationS);
-    addEdge(b, a, s.durationS);
+    if (!s.oneWay) addEdge(b, a, s.durationS);
   }
   for (const station of map.stations) {
     for (const p of station.platforms) {
@@ -153,8 +153,10 @@ function buildRoute(map: NetworkMap, path: { stationId: string; lineId: string }
         durationS += seg.durationS;
       }
       const line = linesById.get(run.lineId)!;
-      const forward =
-        line.stationIds.indexOf(run.stationIds[1]!) > line.stationIds.indexOf(run.stationIds[0]!);
+      // A train that comes back round a loop is on its way to the line's first station, so any
+      // step back along the order means that direction.
+      const order = run.stationIds.map((id) => line.stationIds.indexOf(id));
+      const forward = order.every((at, i) => i === 0 || at > order[i - 1]!);
       const terminus = forward ? line.stationIds.at(-1)! : line.stationIds[0]!;
       return { ...run, distanceM, durationS, towards: nameOf(terminus) };
     });

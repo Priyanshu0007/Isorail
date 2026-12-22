@@ -14,6 +14,11 @@ Daily Delhi NCR metro commuters who already know the network. They open Isorail 
 
 A Delhi Metro journey planner: pick a starting station and a destination, see the route on a real map of the city, with lines, interchanges, travel time and fare. Success is a commuter getting from "where am I going" to "which train, which direction, where to change" in seconds.
 
+## Screens
+
+- `/` is the landing page. It says what Isorail is, lets a visitor plan a trip on a line diagram, and links to the map.
+- `/map` is the journey planner on the city map. Its address holds the trip (`from`, `to`, `mode`) or an open line (`line`), so any view can be shared. Old links to `/?from=…&to=…` redirect here.
+
 ## Positioning
 
 Map-first, like Google Maps: the network is drawn on the real city map rather than on DMRC's schematic, and the route is planned from a bundled network dataset, so it keeps working when DMRC's own site does not.
@@ -33,7 +38,8 @@ Map-first, like Google Maps: the network is drawn on the real city map rather th
 
 ## Brand Commitments
 
-- The interface follows Google Maps conventions: a full-screen map with a floating search card in the top-left corner holding the starting and destination stations.
+- The planner at `/map` follows Google Maps conventions: a full-screen map with a floating search card in the top-left corner holding the starting and destination stations.
+- The landing page follows station signage and shows a line diagram, not the city map. It works on phones first.
 - Line colours are DMRC's official line colours.
 
 ## Evidence on Hand
@@ -43,7 +49,7 @@ Map-first, like Google Maps: the network is drawn on the real city map rather th
 
 ## Product Principles
 
-1. The map is the interface; panels float over it and never replace it.
+1. In the planner, the map is the interface; panels float over it and never replace it.
 2. Answer first: route, time, fare and changes before any secondary detail.
 3. Be honest about data: anything estimated is labelled as estimated.
 4. Fewer taps for repeat journeys: search, swap and shareable URLs.

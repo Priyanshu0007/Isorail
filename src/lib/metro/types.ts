@@ -38,6 +38,11 @@ export interface Line {
   stationIds: string[];
   /** True when the last station connects back to the first. */
   isLoop: boolean;
+  /**
+   * Set when the line ends in a one-way loop: after the last station, trains carry on to this
+   * one. From here to the end of `stationIds` they only run in that order.
+   */
+  loopsBackTo?: string;
 }
 
 export interface Platform {
@@ -71,6 +76,8 @@ export interface Segment {
   toStationId: string;
   distanceM: number;
   durationS: number;
+  /** Trains only run from `fromStationId` to `toStationId`. */
+  oneWay: boolean;
 }
 
 export interface Bounds {
@@ -168,6 +175,7 @@ export interface Journey {
   fare: Fare | null;
   durationS: number;
   distanceM: number | null;
+  /** Stops ridden, not counting the starting station. */
   stationCount: number;
   interchanges: number;
   legs: JourneyLeg[];

@@ -1,12 +1,13 @@
 "use client";
 
 import { ArrowUpDown } from "lucide-react";
+import Link from "next/link";
 import type { RefObject } from "react";
 
-import { cx } from "@/app/_lib/cx";
+import { cx } from "@/lib/cx";
 import type { Line, RouteMode, Station } from "@/lib/metro/types";
 
-import { StationField } from "./StationField";
+import { StationField } from "@/components/StationField";
 
 interface SearchCardProps {
   stations: Station[];
@@ -48,7 +49,10 @@ export function SearchCard({
     <div ref={cardRef} className="pointer-events-auto rounded-2xl bg-surface p-3 shadow-float">
       <div className="mb-2 flex items-center justify-between gap-3 pl-1">
         <h1 className="truncate text-[15px] font-semibold tracking-[-0.01em] text-ink">
-          Isorail<span className="font-normal text-ink-2 max-sm:sr-only"> · Delhi Metro</span>
+          <Link href="/" className="-my-3 inline-block rounded-sm py-3 underline-offset-4 hover:underline">
+            Isorail
+          </Link>
+          <span className="font-normal text-ink-2 max-sm:sr-only"> · Delhi Metro</span>
         </h1>
         <div role="radiogroup" aria-label="Route preference" className="flex rounded-full bg-surface-2 p-0.5">
           {MODES.map((m) => (

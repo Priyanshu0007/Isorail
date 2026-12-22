@@ -3,11 +3,11 @@
 import { ChevronDown, CircleCheck, Info, RotateCw } from "lucide-react";
 import { Fragment, useState } from "react";
 
-import { cx } from "@/app/_lib/cx";
-import { formatDistance, formatDuration, plural } from "@/app/_lib/format";
+import { cx } from "@/lib/cx";
+import { formatDistance, formatDuration, plural } from "@/lib/format";
 import type { Journey, JourneyLeg, Line, Station } from "@/lib/metro/types";
 
-import { LineBadge } from "./LineBadge";
+import { LineBadge } from "@/components/LineBadge";
 
 interface JourneyDetailsProps {
   journey: Journey;
