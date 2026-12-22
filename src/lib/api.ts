@@ -1,4 +1,4 @@
-// Typed calls to the app's own REST API, for client components.
+// Typed calls to the app's own REST API, for client components. `city` is a city's id.
 import type {
   ApiError,
   Journey,
@@ -31,19 +31,19 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
 }
 
 export const api = {
-  network: (signal?: AbortSignal) => getJson<NetworkResponse>("/api/network", signal),
+  network: (city: string, signal?: AbortSignal) => getJson<NetworkResponse>(`/api/${city}/network`, signal),
 
-  status: (signal?: AbortSignal) => getJson<NetworkStatus>("/api/status", signal),
+  status: (city: string, signal?: AbortSignal) => getJson<NetworkStatus>(`/api/${city}/status`, signal),
 
-  places: async (signal?: AbortSignal) => (await getJson<PlacesResponse>("/api/places", signal)).places,
+  places: async (city: string, signal?: AbortSignal) => (await getJson<PlacesResponse>(`/api/${city}/places`, signal)).places,
 
-  journey: async (from: string, to: string, mode: RouteMode, signal?: AbortSignal) => {
+  journey: async (city: string, from: string, to: string, mode: RouteMode, signal?: AbortSignal) => {
     const params = new URLSearchParams({ from, to, mode });
-    return (await getJson<{ journey: Journey }>(`/api/journey?${params}`, signal)).journey;
+    return (await getJson<{ journey: Journey }>(`/api/${city}/journey?${params}`, signal)).journey;
   },
 
-  nearby: async (lat: number, lng: number, limit = 1) => {
+  nearby: async (city: string, lat: number, lng: number, limit = 1) => {
     const params = new URLSearchParams({ lat: String(lat), lng: String(lng), limit: String(limit) });
-    return (await getJson<{ stations: NearbyStation[] }>(`/api/stations/nearby?${params}`)).stations;
+    return (await getJson<{ stations: NearbyStation[] }>(`/api/${city}/stations/nearby?${params}`)).stations;
   },
 };

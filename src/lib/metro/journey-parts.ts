@@ -1,4 +1,4 @@
-import type { Journey, JourneyLeg, JourneyWalk, WalkLink } from "./types";
+import type { Journey, JourneyLeg, JourneyWalk, Station, WalkLink } from "./types";
 
 export type JourneyPart = ({ kind: "ride" } & JourneyLeg) | ({ kind: "walk"; stationIds: string[] } & JourneyWalk);
 
@@ -13,6 +13,10 @@ export function journeyParts({ legs, walks }: Pick<Journey, "legs" | "walks">): 
   const last = walks.filter((w) => !legs.some((l) => l.stationIds[0] === w.toStationId));
   return [...parts, ...last.map(walkPart)];
 }
+
+/** Whether any trip on the network can need a change of trains. */
+export const hasChanges = ({ stations, walks }: { stations: Station[]; walks: WalkLink[] }) =>
+  walks.length > 0 || stations.some((s) => s.platforms.length > 1);
 
 /** Every station the trip passes, and those where the rider gets on, off or changes. */
 export function journeyStations(journey: Pick<Journey, "legs" | "walks">): { all: Set<string>; nodes: Set<string> } {

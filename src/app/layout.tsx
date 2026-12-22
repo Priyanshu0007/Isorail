@@ -14,11 +14,11 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "Isorail · Delhi Metro journey planner",
+    default: "Isorail · Metro journey planner",
     template: "%s · Isorail",
   },
   description:
-    "Plan a Delhi Metro trip on the map: route, changes, travel time and fare between any two stations.",
+    "Plan a metro trip on the map: route, changes, travel time and fare between any two stations.",
 };
 
 export const viewport: Viewport = {

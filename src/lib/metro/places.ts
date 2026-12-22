@@ -1,4 +1,4 @@
-import { PLACES } from "./data/places";
+import type { PlaceEntry } from "./cities/define";
 import { haversineM } from "./geo";
 import type { Place, Station } from "./types";
 
@@ -6,8 +6,8 @@ import type { Place, Station } from "./types";
 const NEAR_M = 2000;
 
 /** The public places near the metro, each with the station closest to it. */
-export function placesNear(stations: Station[]): Place[] {
-  return PLACES.map(([name, kind, lat, lng, major = false]) => {
+export function placesNear(places: PlaceEntry[], stations: Station[]): Place[] {
+  return places.map(([name, kind, lat, lng, major = false]) => {
     const location = { lat, lng };
     const [nearest] = stations
       .map((s) => ({ stationId: s.id, distanceM: Math.round(haversineM(location, s.location)) }))

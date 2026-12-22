@@ -1,75 +1,10 @@
-// The network as a diagram. Interchanges, ends and bends are placed by hand on a
-// grid of horizontals, verticals and 45° diagonals; every other station is spaced
-// evenly along its line, so the diagram always holds the whole network.
+// The network as a diagram. A city's `Diagram` places its interchanges, ends and bends; every other
+// station is spaced evenly along its line, so the diagram always holds the whole network.
 import { runningOrder } from "@/lib/metro/running-order";
 import { journeyParts } from "@/lib/metro/journey-parts";
-import type { Journey, Line, WalkLink } from "@/lib/metro/types";
+import type { Diagram, Journey, Line, Pt, Stop, WalkLink } from "@/lib/metro/types";
 
-export type Pt = [x: number, y: number];
-type Stop = [stationId: string, x: number, y: number];
-
-/** Each line in running order: `[x, y]` is a bend, `[id, x, y]` a station. */
-const LAYOUT: Record<string, (Pt | Stop)[]> = {
-  red: [
-    ["shaheed-sthal", 41, 9], ["welcome", 30, 9], ["kashmere-gate", 22, 9], ["inderlok", 16.5, 9], [15, 9],
-    ["netaji-subhash-place", 13, 7], ["madhuban-chowk", 11, 5], ["rithala", 8, 2],
-  ],
-  yellow: [
-    ["samaypur-badli", 12, 0], ["haiderpur-badli-mor", 14, 2], ["azadpur", 17, 5], [19, 7], [21, 7], [22, 8],
-    ["kashmere-gate", 22, 9], ["new-delhi", 22, 12], ["rajiv-chowk", 22, 14], ["central-secretariat", 22, 17],
-    ["dilli-haat-ina", 22, 21], ["hauz-khas", 22, 25], [22, 27], [18, 31], ["sikanderpur", 13, 31], [10, 31], [9, 32],
-    ["millennium-city-centre-gurugram", 9, 34.5],
-  ],
-  blue: [
-    ["dwarka-sector-21", 3, 24], [-1, 20], ["dwarka-kakrola", -1, 16], [-1, 15], [1, 13], ["janakpuri-west", 4, 13],
-    ["rajouri-garden", 10, 13], ["kirti-nagar", 15, 13], [20.2, 13], [21.2, 14], ["rajiv-chowk", 22, 14],
-    ["mandi-house", 25, 14], ["yamuna-bank", 29, 14], [30, 14], ["mayur-vihar-i", 33, 17], [38, 22],
-    ["botanical-garden", 38, 25], [38, 26], [39, 27], [41, 27], [42, 26], ["noida-electronic-city", 42, 18],
-  ],
-  "blue-vaishali": [
-    ["yamuna-bank", 29, 14], [31, 12], ["karkarduma", 32.8, 12], ["anand-vihar-isbt", 34.5, 12], ["vaishali", 38.5, 12],
-  ],
-  green: [
-    ["kirti-nagar", 15, 13], [15, 12.4], [13.6, 11], ["ashok-park-main", 13, 11], ["punjabi-bagh-west", 10, 11],
-    [6, 11], [4, 9], ["brig-hoshiar-singh", -4, 9],
-  ],
-  "green-branch": [["inderlok", 16.5, 9], [16.5, 9.6], [15.1, 11], ["ashok-park-main", 13, 11]],
-  violet: [
-    ["kashmere-gate", 22, 9], [25, 12], ["mandi-house", 25, 14], ["central-secretariat", 22, 17], [25, 20],
-    ["lajpat-nagar", 25, 21], [25, 23], ["kalkaji-mandir", 27, 25], [28, 26], ["raja-nahar-singh", 28, 39],
-  ],
-  pink: [
-    ["yamuna-vihar", 28.4, 4.9], [25.5, 2], ["majlis-park", 18, 2], [17.6, 2], [17, 2.6], ["azadpur", 17, 5],
-    [17, 5.6], [15.6, 7], ["netaji-subhash-place", 13, 7], [11, 7], [10, 8], ["punjabi-bagh-west", 10, 11],
-    ["rajouri-garden", 10, 13], [10, 17], [14, 21], ["dilli-haat-ina", 22, 21], ["lajpat-nagar", 25, 21], [29, 21],
-    ["mayur-vihar-i", 33, 17], [35.8, 14.2], [35.8, 13.1], [35.05, 12.35],
-    // Pink and Blue run side by side between these two.
-    ["anand-vihar-isbt", 34.5, 12.35], ["karkarduma", 32.8, 12.35], [32.4, 12.35], [30, 9.95], ["welcome", 30, 9],
-    ["maujpur-babarpur", 30, 6],
-  ],
-  "pink-extension": [["maujpur-babarpur", 30, 6], ["shiv-vihar", 30, 3]],
-  magenta: [
-    ["krishna-park-extension", 4, 11.5], ["janakpuri-west", 4, 13], [4, 15], [14, 25], ["hauz-khas", 22, 25],
-    ["kalkaji-mandir", 27, 25], ["botanical-garden", 38, 25],
-  ],
-  "magenta-extension": [
-    ["majlis-park", 18, 2], ["haiderpur-badli-mor", 14, 2], ["madhuban-chowk", 11, 5], ["deepali-chowk", 10, 6],
-  ],
-  grey: [["dwarka-kakrola", -1, 16], ["dhansa-bus-stand", -5, 16]],
-  "airport-express": [
-    ["new-delhi", 22, 12], [10, 24], ["dwarka-sector-21", 3, 24], ["yashobhoomi-dwarka-sector-25", 0, 24],
-  ],
-  "rapid-metro": [
-    ["sector-55-56", 13, 37], ["sikanderpur", 13, 31],
-    // A one-way loop: up the left side, over the top and back down to Phase 2.
-    ["phase-2", 13, 29.6], [11.4, 28], ["belvedere-towers", 11.4, 27.4], [11.4, 26.2], ["cyber-city", 12.4, 26.2],
-    ["moulsari-avenue", 13.6, 26.2], [14.6, 26.2], ["phase-3", 14.6, 27.4], [14.6, 28], ["phase-2", 13, 29.6],
-  ],
-  // Starts level with Sector 52 on the Blue line, a walk away.
-  aqua: [
-    ["noida-sector-51", 43.9, 24.78], [43.9, 34], [45.9, 36], [46.5, 36], ["depot-station", 49, 33.5],
-  ],
-};
+export type { Pt };
 
 const BEND = 0.9;
 
@@ -101,11 +36,13 @@ export interface Schematic {
   lines: SchematicLine[];
   stations: Map<string, SchematicStation>;
   walks: SchematicWalk[];
+  water: Diagram["water"];
 }
 
 export interface SchematicSource {
   lines: Pick<Line, "id" | "color" | "stationIds" | "isLoop" | "loopsBackTo">[];
   walks: Pick<WalkLink, "fromStationId" | "toStationId">[];
+  diagram: Diagram;
 }
 
 const dist = (a: Pt, b: Pt) => Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -138,14 +75,14 @@ function roundedStretches(layout: (Pt | Stop)[]): { from: string; to: string; po
   return stretches;
 }
 
-export function buildSchematic({ lines, walks }: SchematicSource): Schematic {
+export function buildSchematic({ lines, walks, diagram }: SchematicSource): Schematic {
   const drawn: SchematicLine[] = [];
   const stations = new Map<string, SchematicStation>();
   const linesAt = new Map<string, number>();
 
   for (const line of lines) {
-    const layout = LAYOUT[line.id];
-    if (!layout) throw new Error(`The schematic has no layout for line "${line.id}"`);
+    const layout = diagram.lines[line.id];
+    if (!layout) throw new Error(`The diagram has no layout for line "${line.id}"`);
     const points: Pt[] = [];
     const indexOf = new Map<string, number>();
     const mark = (id: string, p: Pt) => {
@@ -157,7 +94,7 @@ export function buildSchematic({ lines, walks }: SchematicSource): Schematic {
     for (const { from, to, points: path } of roundedStretches(layout)) {
       const a = order.indexOf(from);
       const b = order.indexOf(to, a + 1);
-      if (a < 0 || b < 0) throw new Error(`The schematic's ${line.id} line places ${from} and ${to} out of order`);
+      if (a < 0 || b < 0) throw new Error(`The diagram's ${line.id} line places ${from} and ${to} out of order`);
       if (!indexOf.has(from)) mark(from, path[0]!);
 
       const between = order.slice(a + 1, b);
@@ -181,7 +118,7 @@ export function buildSchematic({ lines, walks }: SchematicSource): Schematic {
     }
 
     const missing = line.stationIds.filter((id) => !indexOf.has(id));
-    if (missing.length > 0) throw new Error(`The schematic's ${line.id} line is missing ${missing.join(", ")}`);
+    if (missing.length > 0) throw new Error(`The diagram's ${line.id} line is missing ${missing.join(", ")}`);
     const loops = order.length > line.stationIds.length;
     const closes = loops ? { from: order.at(-2)!, to: order.at(-1)! } : undefined;
     drawn.push({ id: line.id, color: line.color, points, indexOf, closes });
@@ -201,7 +138,7 @@ export function buildSchematic({ lines, walks }: SchematicSource): Schematic {
     for (const station of ends) station.interchange = true;
     return { stationIds: [fromStationId, toStationId], points: ends.map((s) => s.at[0]!) };
   });
-  return { lines: drawn, stations, walks: walked };
+  return { lines: drawn, stations, walks: walked, water: diagram.water };
 }
 
 /** One train or walk of a trip. */
@@ -233,7 +170,7 @@ export function schematicLegs(schematic: Schematic, journey: Journey): Schematic
       .map((id, i) => (line ? trackBetween(line, leg.stationIds[i]!, id) : null));
     const points = sections.every((s) => s !== null)
       ? sections.flatMap((s, i) => (i === 0 ? s : s.slice(1)))
-      : // A walk has no track, and DMRC can report one leg across a line and its branch: join the stations.
+      : // A walk has no track, and a live planner can report one leg across a line and its branch: join the stations.
         leg.stationIds.flatMap((id) => schematic.stations.get(id)?.at.slice(0, 1) ?? []);
     const length = points.slice(1).reduce((sum, p, i) => sum + dist(points[i]!, p), 0);
     const lineId = leg.kind === "ride" ? leg.lineId : null;

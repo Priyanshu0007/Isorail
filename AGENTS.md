@@ -29,7 +29,9 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 ```
 src/
   app/                        routes only: page, layout, loading, error, route.ts
-    (marketing)/              route group: shares a layout, adds nothing to the URL
+    [city]/                   every city's pages
+      (marketing)/            route group: the city's home page; adds nothing to the URL
+      map/                    the journey planner
     <route>/
       page.tsx
       _components/            components only this route uses
@@ -50,11 +52,25 @@ src/
 - **File names:** components are `PascalCase.tsx`; every other file is `kebab-case.ts`; folders are `kebab-case`.
 - `node_modules/next/dist/docs/app/getting-started/project-structure.md` lists every special file name (`template`, `not-found`, `@slot`, `(.)intercept`). Check it before you name a file inside `app/`.
 
-## Metro data and API
+## Cities, metro data and API
 
-- `src/lib/metro/` holds the Delhi Metro network (`data/delhi-dmrc.ts`) and NMRC's Aqua Line (`data/nmrc-aqua.ts`), offline routing, fares, and `dmrc/`, the wrapper around DMRC's undocumented backend. That backend sits behind Cloudflare and often blocks servers, so every DMRC call must have a fallback to the bundled network (`service.ts`).
-- The UI reads data only through the REST routes in `src/app/api/`; `GET /api` lists them. Client components import types from `src/lib/metro/types.ts`, never server modules.
+Every page and endpoint belongs to a city: `/{city}`, `/{city}/map`, `/api/{city}/…`. `/` redirects to the city in the `city` cookie, or to the first in the list.
+
+- `src/lib/metro/cities/` holds one folder per city and `index.ts`, the list. Everything known about a city is in its folder; the rest of the code is generic. Never name a city, line or operator outside `cities/` (the old-link redirects in `next.config.ts` are the exception).
+- `cities/define.ts` documents every field of a `CityDefinition`. `cities/check.ts` checks each city as it is built, so `pnpm build` fails with a list of what is missing or wrong.
+- The rest of `src/lib/metro/` is the engine: offline routing, fares, search, the diagram layout.
+- `cities/delhi/live/` wraps DMRC's undocumented backend. It sits behind Cloudflare and often blocks servers, so a `LiveSource` returns null instead of throwing and `service.ts` falls back to the bundled network.
+- The UI reads data through the REST routes in `src/app/api/`; `GET /api` lists them. Client components import types from `src/lib/metro/types.ts`, never server modules.
 - `PRODUCT.md` holds the product facts and `DESIGN.md` the visual system. Read both before UI work.
+
+### Add a city
+
+1. Copy `cities/agra/` to `cities/<id>/` and rename its export. The `id` is the city's place in the address.
+2. Fill `network.ts`: lines with a `#rrggbb` colour and station ids in running order, and stations with coordinates. List only stations that are open, and note each source and the date you checked it.
+3. Fill `index.ts`: operators with their fare tables, the example trip and the copy for the home page. Set `published: true` only when both the fares and `runTimesS` are the operator's own; otherwise the app labels them as estimates.
+4. Redo or remove the copied extras: `diagram.ts` (without one, a diagram is sketched from the coordinates) and `places.ts` for the 3D view (`places` can be an empty list). A city can also have `phoneView` for a network too big for a phone, and `live`.
+5. Add it to `CITIES` in `cities/index.ts`, then run `pnpm build`. The pages, API, city list and maps follow by themselves.
+6. Look at `/<id>` and all three views of `/<id>/map`, on a phone and a desktop.
 
 ## Styling
 

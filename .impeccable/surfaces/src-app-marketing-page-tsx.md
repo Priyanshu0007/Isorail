@@ -1,15 +1,15 @@
 ---
 version: 1
 slug: "src-app-marketing-page-tsx"
-primary_target: "src/app/(marketing)/page.tsx"
-related_targets: ["src/app/(marketing)/_components"]
+primary_target: "src/app/[city]/(marketing)/page.tsx"
+related_targets: ["src/app/[city]/(marketing)/_components"]
 ---
 
-# Landing page (`/`)
+# Landing page (`/{city}`)
 
-Mode: Persuade. A first-time visitor on a phone should learn in one screen that this is a Delhi Metro journey planner, try it on the spot, and then open the full map.
+Mode: Persuade. A first-time visitor on a phone should learn in one screen that this is a journey planner for their city's metro, try it on the spot, and then open the full map.
 
-Constraints: mobile first. No invented numbers, quotes or users. Says plainly that Isorail is not run by DMRC. Estimated fares and times are labelled.
+Constraints: mobile first. No invented numbers, quotes or users. Says plainly that Isorail is not run by a metro operator. Estimated fares and times are labelled.
 
 ## Direction contract
 

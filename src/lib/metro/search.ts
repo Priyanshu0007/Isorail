@@ -15,7 +15,7 @@ const normalise = (text: string) =>
 
 /**
  * Stations matching a free-text query, best first: the name starts with the
- * query (or the query is the DMRC code), then a word starts with it, then it
+ * query (or the query is its station code), then a word starts with it, then it
  * appears anywhere, then the station is in a town by that name. An empty query returns every station alphabetically.
  */
 export function searchStations<T extends Searchable>(stations: T[], query: string, limit = 40): T[] {
