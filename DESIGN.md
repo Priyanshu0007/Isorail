@@ -83,13 +83,13 @@ The diagram as a model on a table, drawn with TypeGPU (`ModelMap`, engine in `sr
 
 - **SearchCard**: the brand, a Fastest / Fewest changes segmented control, two station comboboxes joined by a dot–dotted line–pin glyph column, and a swap button.
 - **StationField**: an ARIA combobox. `look="box"` is the planner's filled field; `look="line"` is the landing page's underlined one. It ranks matches on name prefix, then word prefix, then substring, and accepts DMRC station codes. The starting field offers "Nearest station to me" first.
-- **Trip details sheet**: a bottom sheet on phones, collapsed to its summary with a "Show steps" control; a left column under the search card on desktop.
+- **Trip details sheet**: a bottom sheet on phones, collapsed to its summary with a "Show steps" control, and absent until a station, line or trip is picked so the map has the whole screen; a left column under the search card on desktop.
 - **JourneySteps**: a vertical rail in each leg's line colour, with `ink`-ringed nodes at the start, each change and the destination. Intermediate stops expand per leg.
 - **MapControls**: bottom right. Nearest station and whole network everywhere; zoom buttons on desktop only. The 3D view adds turn, "Places nearby" and, on a trip, the train.
 - **MapTooltip**: a station's name and line badges, or a line's badge, name and station count.
 - **StationCard**: shown when a station on the map is tapped; offers Start here / Go here, and opens any line that serves it.
 - **LineCard**: a picked line's terminals, status and every station in order on a rail in its colour, with badges where you can change.
-- **LinesOverview**: the idle state. It lists every line with its terminals and any live disruption; tapping a line opens its LineCard.
+- **LinesOverview**: the idle state, on desktop only. It lists every line with its terminals and any live disruption; tapping a line opens its LineCard.
 
 ## Landing page
 

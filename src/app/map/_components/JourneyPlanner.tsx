@@ -143,13 +143,15 @@ export function JourneyPlanner() {
     return () => clearTimeout(t);
   }, [notice]);
 
-  // Move MapLibre's attribution and zoom controls above the bottom sheet on phones.
+  // Move MapLibre's attribution and zoom controls above the bottom sheet on phones, or above the
+  // home indicator while there is no sheet.
   useEffect(() => {
     const el = sheetRef.current;
     const main = mainRef.current;
     if (!el || !main) return;
     const observer = new ResizeObserver(() => {
-      main.style.setProperty("--sheet-h", `${el.getBoundingClientRect().height}px`);
+      const { height } = el.getBoundingClientRect();
+      main.style.setProperty("--sheet-h", height ? `${height}px` : "env(safe-area-inset-bottom, 0px)");
     });
     observer.observe(el);
     return () => observer.disconnect();
@@ -218,13 +220,14 @@ export function JourneyPlanner() {
     if (window.innerWidth >= 768) {
       return { top: 64, bottom: 72, left: (card?.right ?? 424) + 112, right: 160 };
     }
-    const sheetTop = sheetRef.current?.getBoundingClientRect().top ?? window.innerHeight * 0.6;
+    // 0 while the sheet is hidden.
+    const sheetHeight = sheetRef.current?.getBoundingClientRect().height ?? 0;
     // Room for the destination pin, which stands above its station.
     const top = (card?.bottom ?? 160) + 48;
     return {
       top,
       // Clear of the map credit and the view switch on top of the sheet, while there is room.
-      bottom: Math.max(24, Math.min(window.innerHeight - sheetTop + 108, window.innerHeight - top - 80)),
+      bottom: Math.max(24, Math.min(sheetHeight + 108, window.innerHeight - top - 80)),
       left: 56,
       // Room for the destination's label, which sits to the right of its pin.
       right: 130,
@@ -239,7 +242,7 @@ export function JourneyPlanner() {
   let sheetKey: string;
   let header: ReactNode = null;
   let body: ReactNode = null;
-  let bodyLabel = "all lines";
+  let bodyLabel = "";
 
   if (networkError) {
     sheetKey = "network-error";
@@ -319,6 +322,8 @@ export function JourneyPlanner() {
       />
     );
   }
+  // With nothing picked, a phone gives the whole screen to the map; desktop has room for the lines.
+  const idle = sheetKey === "overview" || (sheetKey === "loading" && !(fromId && toId) && !focusLineId);
   const expanded = sheet?.key === sheetKey ? sheet.expanded : false;
   const toggleSheet = () => setSheet({ key: sheetKey, expanded: !expanded });
 
@@ -383,7 +388,10 @@ export function JourneyPlanner() {
         <section
           ref={sheetRef}
           aria-label="Trip details"
-          className="pointer-events-auto -mx-3 -mb-3 flex max-h-[52dvh] min-h-0 flex-col rounded-t-2xl bg-surface pb-[env(safe-area-inset-bottom)] shadow-float md:m-0 md:max-h-none md:shrink md:rounded-2xl md:pb-0"
+          className={cx(
+            "pointer-events-auto -mx-3 -mb-3 flex max-h-[52dvh] min-h-0 flex-col rounded-t-2xl bg-surface pb-[env(safe-area-inset-bottom)] shadow-float md:m-0 md:max-h-none md:shrink md:rounded-2xl md:pb-0",
+            idle && "max-md:hidden",
+          )}
         >
           {body && (
             <button

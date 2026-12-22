@@ -33,7 +33,7 @@ export function OverviewHeader({ network, status }: Pick<LinesOverviewProps, "ne
   );
 }
 
-/** The idle state: every line, its terminals and live status; hovering one lights it up on the map, tapping opens it. */
+/** The idle state on desktop: every line, its terminals and live status; hovering one lights it up on the map, tapping opens it. */
 export function LinesOverview({ network, status, onOpenLine, onHoverLine }: LinesOverviewProps) {
   const nameOf = new Map(network.stations.map((s) => [s.id, s.name]));
   const statusOf = new Map<string, LineStatus>(status?.lines.map((l) => [l.lineId, l]) ?? []);
