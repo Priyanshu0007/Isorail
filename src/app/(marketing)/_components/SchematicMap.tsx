@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 
 import { LineBadge } from "@/components/LineBadge";
+import { faded, SchematicStops, TripLegs } from "@/components/SchematicTrack";
 import { cx } from "@/lib/cx";
 import { linesOf } from "@/lib/format";
+import { buildSchematic, pathOf, schematicLegs, type Pt } from "@/lib/metro/schematic";
+import { placeLabels, type LabelRequest, type View } from "@/lib/metro/schematic-labels";
 import type { Journey, Line, Station } from "@/lib/metro/types";
+import { useTextMeasurer } from "@/lib/text-measurer";
 
-import { placeLabels, type LabelRequest, type View } from "../_lib/labels";
-import { buildSchematic, pathOf, schematicLegs, type Pt } from "../_lib/schematic";
 
 interface SchematicMapProps {
   lines: Line[];
@@ -38,22 +40,6 @@ function frame(points: Pt[], width: number, height: number): { view: View; scale
   return { view: { x: (x1 + x2) / 2 - w / 2, y: (y1 + y2) / 2 - h / 2, w, h }, scale };
 }
 
-/** Text widths in ems, read from the fonts the diagram's names are set in. */
-function textMeasurer(fonts: { body: string; display: string }) {
-  const ctx = document.createElement("canvas").getContext("2d");
-  const known = new Map<string, number>();
-  return (text: string, strong: boolean) => {
-    const key = `${strong}|${text}`;
-    let width = known.get(key);
-    if (width === undefined) {
-      if (ctx) ctx.font = strong ? `600 100px ${fonts.display}` : `400 100px ${fonts.body}`;
-      width = ctx ? ctx.measureText(text).width / 100 : text.length * 0.56;
-      known.set(key, width);
-    }
-    return width;
-  };
-}
-
 /** The whole network as a diagram, zoomed to the chosen trip, with everything else faded back. */
 export function SchematicMap({ lines, linesById, stationsById, journey, onPick }: SchematicMapProps) {
   const svgRef = useRef<SVGSVGElement>(null);
@@ -61,7 +47,8 @@ export function SchematicMap({ lines, linesById, stationsById, journey, onPick }
   const displayRef = useRef<SVGGElement>(null);
   const cameraRef = useRef<View | null>(null);
   const [size, setSize] = useState<{ width: number; height: number; beside: boolean } | null>(null);
-  const [fonts, setFonts] = useState<{ body: string; display: string } | null>(null);
+  // Names are placed by their real width.
+  const measure = useTextMeasurer(boxRef, displayRef);
   const [settledOn, setSettledOn] = useState<string | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
 
@@ -92,22 +79,6 @@ export function SchematicMap({ lines, linesById, stationsById, journey, onPick }
     const observer = new ResizeObserver(measure);
     observer.observe(box);
     return () => observer.disconnect();
-  }, []);
-
-  // Names are placed by their real width, so wait for the fonts before placing them.
-  useEffect(() => {
-    let live = true;
-    const [body, display] = [boxRef.current, displayRef.current];
-    if (!body || !display) return;
-    const next = { body: getComputedStyle(body).fontFamily, display: getComputedStyle(display).fontFamily };
-    Promise.all([document.fonts.load(`400 16px ${next.body}`), document.fonts.load(`600 16px ${next.display}`)])
-      .catch(() => {})
-      .then(() => {
-        if (live) setFonts(next);
-      });
-    return () => {
-      live = false;
-    };
   }, []);
 
   // Glide the camera to a new trip; jump when only the box changed size.
@@ -154,7 +125,7 @@ export function SchematicMap({ lines, linesById, stationsById, journey, onPick }
   }, [journey]);
 
   const labels = useMemo(() => {
-    if (!size || !fonts) return [];
+    if (!size || !measure) return [];
     const requests: LabelRequest[] = [...schematic.stations.values()].flatMap((s) => {
       const isEnd = s.id === journey.fromStationId || s.id === journey.toStationId;
       const rank = isEnd ? 0 : nodes.has(s.id) ? 1 : onTrip.has(s.id) ? 2 : s.interchange ? 3 : s.terminus ? 4 : 5;
@@ -164,8 +135,8 @@ export function SchematicMap({ lines, linesById, stationsById, journey, onPick }
     // Names keep off the faded edges.
     const [left, edge] = [size.beside ? 60 * px : 8 * px, 8 * px];
     const inner = { x: view.x + left, y: view.y + 2 * edge, w: view.w - left - edge, h: view.h - 4 * edge };
-    return placeLabels(schematic, legs, requests, inner, type, stroke * 1.1 + type * 0.3, textMeasurer(fonts));
-  }, [size, fonts, schematic, legs, journey, nodes, onTrip, stationsById, view, scale, px, type, stroke]);
+    return placeLabels(schematic, legs, requests, inner, type, stroke * 1.1 + type * 0.3, measure);
+  }, [size, measure, schematic, legs, journey, nodes, onTrip, stationsById, view, scale, px, type, stroke]);
 
   const nearest = (e: { clientX: number; clientY: number }, reach: number): string | null => {
     const matrix = svgRef.current?.getScreenCTM();
@@ -182,7 +153,6 @@ export function SchematicMap({ lines, linesById, stationsById, journey, onPick }
   const nameOf = (id: string) => stationsById.get(id)?.name ?? id;
   const hover = hoverId ? schematic.stations.get(hoverId) : undefined;
   const hoverStation = hoverId ? stationsById.get(hoverId) : undefined;
-  const total = legs.reduce((sum, l) => sum + l.length, 0);
   const settled = settledOn === target;
   const hoverTop = hover ? (hover.at[0]![1] - view.y) * scale : 0;
   const tipBelow = hoverTop < 90;
@@ -214,62 +184,23 @@ export function SchematicMap({ lines, linesById, stationsById, journey, onPick }
             <path
               key={line.id}
               d={pathOf(line.points)}
-              style={{ stroke: `color-mix(in srgb, ${line.color} 26%, var(--surface))` }}
+              style={{ stroke: faded(line.color, "var(--surface)") }}
             />
           ))}
         </g>
 
-        {/* The trip draws itself leg by leg, in travel order. */}
-        <g key={routeKey} fill="none" strokeLinejoin="round" strokeWidth={stroke}>
-          {legs.map((leg, i) => {
-            const before = legs.slice(0, i).reduce((sum, l) => sum + l.length, 0);
-            return (
-              <path
-                key={i}
-                d={pathOf(leg.points)}
-                pathLength={1}
-                className="trip-leg"
-                style={{
-                  stroke: leg.color,
-                  animationDuration: `${(leg.length / total) * 1100}ms`,
-                  animationDelay: `${250 + (before / total) * 1100}ms`,
-                }}
-              />
-            );
-          })}
-        </g>
-
-        <g>
-          {[...schematic.stations.values()].map((s) => {
-            const isNode = nodes.has(s.id);
-            const [a, b] = [s.at[0]!, s.at.at(-1)!];
-            if (!s.interchange && !isNode) {
-              return <circle key={s.id} cx={a[0]} cy={a[1]} r={stroke * 0.27} fill="var(--surface)" />;
-            }
-            // An outline under a fill: a circle, or a capsule where parallel lines share the station.
-            const d = `M${a[0]} ${a[1]}L${b[0]} ${b[1] + 0.0001}`;
-            return (
-              <g key={s.id} strokeLinecap="round">
-                <path
-                  d={d}
-                  strokeWidth={stroke * 1.95}
-                  style={{ stroke: isNode ? "var(--ink)" : "color-mix(in srgb, var(--ink) 38%, var(--surface))" }}
-                />
-                <path d={d} strokeWidth={stroke * 1.3} stroke="var(--surface)" />
-              </g>
-            );
-          })}
-          {hover && (
-            <circle
-              cx={hover.at[0]![0]}
-              cy={hover.at[0]![1]}
-              r={stroke * 1.25}
-              fill="none"
-              stroke="var(--accent)"
-              strokeWidth={stroke * 0.3}
-            />
-          )}
-        </g>
+        <TripLegs key={routeKey} legs={legs} stroke={stroke} />
+        <SchematicStops schematic={schematic} strong={nodes} stroke={stroke} ground="var(--surface)" />
+        {hover && (
+          <circle
+            cx={hover.at[0]![0]}
+            cy={hover.at[0]![1]}
+            r={stroke * 1.25}
+            fill="none"
+            stroke="var(--accent)"
+            strokeWidth={stroke * 0.3}
+          />
+        )}
 
         <g ref={displayRef} className="font-display" />
         <g

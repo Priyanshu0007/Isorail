@@ -18,6 +18,7 @@ Light by day and dark at night, following the system setting. Every token is red
 | Token | Light | Dark | Use |
 | --- | --- | --- | --- |
 | `bg` | `#e9ecef` | `#0e1114` | Behind the map while tiles load |
+| `diagram` | `#ffffff` | `#0e1114` | Ground of the diagram view |
 | `surface` | `#ffffff` | `#1a1e23` | Floating sheets, map casings, station fills |
 | `surface-2` | `#f1f3f5` | `#23282e` | Inputs, segmented control, hover |
 | `surface-3` | `#e6e9ed` | `#2c3239` | Skeletons, sheet handle, pressed |
@@ -53,6 +54,17 @@ Geist Sans throughout, one family. Product scale: 26/22px for the trip time and 
 - Markers: the start is a `surface` dot with a thick `accent` ring; the destination is an `ink` pin; the rider's own position is a solid `accent` dot.
 - If the street map can't load, the metro draws on a plain `bg` background.
 
+## Diagram view
+
+`/map` has two views, switched by **MapViewSwitch** (top right; above the sheet on phones) and kept in the address as `view=diagram`. Search, panels, trips and picked lines are the same in both.
+
+- **DiagramMap** draws the landing page's schematic, edge to edge, on `diagram` (white by day, `bg` at night). Drag, pinch, scroll, arrow keys and plus or minus move it; a drag glides to a stop and resists past the edge. Reduced motion skips the glides.
+- Lines have their full colour until a trip or a picked line fades the rest to 26%. Interchanges are ringed in `ink`, other stops are dots.
+- Badges sit past the free ends of each line and in gaps wide enough to hold one.
+- Names keep their size while the diagram zooms and are placed again when it stops. Zoomed out, only interchanges and ends are named, and a tap between stops picks the line.
+- Drawing shared with the landing page lives in `src/components/SchematicTrack.tsx`, the layout in `src/lib/metro/schematic.ts`, and name placement in `src/lib/metro/schematic-labels.ts`.
+- The street map loads on first use, then waits behind the diagram, so switching back is instant.
+
 ## Components
 
 - **SearchCard**: the brand, a Fastest / Fewest changes segmented control, two station comboboxes joined by a dot–dotted line–pin glyph column, and a swap button.
@@ -73,7 +85,7 @@ Station signage: white ground, a deep blue band, big friendly headlines, and DMR
 - **Type**: Anek Latin (`font-display`) for headlines, station names and times. Geist for the rest, 15px at the smallest outside the diagram.
 - **Shape**: buttons have a 6px radius and are at least 44px tall. The swap button is a circle. No cards and no shadows.
 - **TripFinder**: headline, underlined From and To, the diagram, then the route in words. On phones it is one column in that order; from 1024px the diagram fills the right side and stays put while the text scrolls.
-- **SchematicMap**: every line on a 45° layout (`_lib/schematic.ts`), zoomed to the trip. The trip is in full colour and the rest is mixed down to 26%. A new trip glides the view and draws itself leg by leg; reduced motion skips both. Tapping a station makes it the destination. Names are measured in their real font and placed clear of the track (`_lib/labels.ts`). A new line or station in the data needs a place in `schematic.ts`, which throws if one is missing.
+- **SchematicMap**: every line on a 45° layout (`src/lib/metro/schematic.ts`), zoomed to the trip. The trip is in full colour and the rest is mixed down to 26%. A new trip glides the view and draws itself leg by leg; reduced motion skips both. Tapping a station makes it the destination. Names are measured in their real font and placed clear of the track (`src/lib/metro/schematic-labels.ts`). A new line or station in the data needs a place in `schematic.ts`, which throws if one is missing.
 - **Loops**: a line with `loopsBackTo` (Rapid Metro) is drawn as a loop here and on the city map. Trains run one way round it, so a trip back lights up the other side.
 - **TripResult**: time and fare, where they come from, and a rail in each leg's colour.
 - **HowItWorks**: four stops on a yellow line, vertical on phones and horizontal on desktop.

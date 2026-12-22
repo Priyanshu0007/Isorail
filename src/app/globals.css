@@ -3,6 +3,7 @@
 /* Quiet neutrals so DMRC's line colours carry the colour; light by day, dark at night. */
 :root {
   --bg: #e9ecef;
+  --diagram: #ffffff;
   --surface: #ffffff;
   --surface-2: #f1f3f5;
   --surface-3: #e6e9ed;
@@ -23,6 +24,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0e1114;
+    --diagram: #0e1114;
     --surface: #1a1e23;
     --surface-2: #23282e;
     --surface-3: #2c3239;
@@ -78,6 +80,7 @@
   --color-line-yellow: var(--line-yellow);
   --font-display: var(--font-anek), var(--font-geist-sans), ui-sans-serif, sans-serif;
   --color-bg: var(--bg);
+  --color-diagram: var(--diagram);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
   --color-surface-3: var(--surface-3);

@@ -9,10 +9,12 @@ import { cx } from "@/lib/cx";
 import type { Journey, NetworkResponse, NetworkStatus, RouteMode } from "@/lib/metro/types";
 import { ROUTE_MODES } from "@/lib/metro/types";
 
+import { DiagramMap } from "./DiagramMap";
 import { JourneyError, JourneySkeleton, JourneySteps, JourneySummary } from "./JourneyDetails";
 import { LineHeader, LineStations } from "./LineCard";
 import { LinesOverview, OverviewHeader } from "./LinesOverview";
 import type { MapTarget } from "./MapTooltip";
+import { MAP_VIEWS, MapViewSwitch, type MapView } from "./MapViewSwitch";
 import { MetroMap, type Located } from "./MetroMap";
 import { SearchCard } from "./SearchCard";
 import { StationCard } from "./StationCard";
@@ -20,8 +22,10 @@ import { StationCard } from "./StationCard";
 const asMode = (v: string | null): RouteMode =>
   ROUTE_MODES.includes(v as RouteMode) ? (v as RouteMode) : "fastest";
 
+const asView = (v: string | null): MapView => (MAP_VIEWS.includes(v as MapView) ? (v as MapView) : "street");
+
 /** Changes part of the address in place. Next re-renders `useSearchParams` from it. */
-function updateAddress(changes: Partial<Record<"from" | "to" | "mode" | "line", string | null>>) {
+function updateAddress(changes: Partial<Record<"from" | "to" | "mode" | "line" | "view", string | null>>) {
   const params = new URLSearchParams(window.location.search);
   for (const [key, value] of Object.entries(changes)) {
     if (value) params.set(key, value);
@@ -45,6 +49,10 @@ export function JourneyPlanner() {
   const toId = address.get("to");
   const mode = asMode(address.get("mode"));
   const focusLineId = address.get("line");
+  const view = asView(address.get("view"));
+  // The street map loads on first use, then waits behind the diagram so switching back is instant.
+  const [streetOpened, setStreetOpened] = useState(view === "street");
+  if (view === "street" && !streetOpened) setStreetOpened(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<MapTarget | null>(null);
   const [located, setLocated] = useState<Located | null>(null);
@@ -200,10 +208,12 @@ export function JourneyPlanner() {
       return { top: 64, bottom: 72, left: (card?.right ?? 424) + 112, right: 160 };
     }
     const sheetTop = sheetRef.current?.getBoundingClientRect().top ?? window.innerHeight * 0.6;
+    // Room for the destination pin, which stands above its station.
+    const top = (card?.bottom ?? 160) + 48;
     return {
-      top: (card?.bottom ?? 160) + 28,
-      // Clear of the map credit, which sits on top of the sheet.
-      bottom: Math.max(24, window.innerHeight - sheetTop + 60),
+      top,
+      // Clear of the map credit and the view switch on top of the sheet, while there is room.
+      bottom: Math.max(24, Math.min(window.innerHeight - sheetTop + 108, window.innerHeight - top - 80)),
       left: 56,
       // Room for the destination's label, which sits to the right of its pin.
       right: 130,
@@ -297,23 +307,30 @@ export function JourneyPlanner() {
   const expanded = sheet?.key === sheetKey ? sheet.expanded : false;
   const toggleSheet = () => setSheet({ key: sheetKey, expanded: !expanded });
 
+  const mapProps = {
+    journey,
+    fromId: from,
+    toId: to,
+    selectedId,
+    focusLineId: focusLine?.id ?? null,
+    highlight,
+    located,
+    getPadding,
+    onStationClick: openStation,
+    onLineClick: openLine,
+    onBackgroundClick: () => (selectedId ? setSelectedId(null) : openLine(null)),
+    onLocate: () => locate(openStation),
+  };
+
   return (
     <main ref={mainRef} className="relative h-dvh w-full overflow-hidden bg-bg">
-      <MetroMap
-        network={network}
-        journey={journey}
-        fromId={from}
-        toId={to}
-        selectedId={selectedId}
-        focusLineId={focusLine?.id ?? null}
-        highlight={highlight}
-        located={located}
-        getPadding={getPadding}
-        onStationClick={openStation}
-        onLineClick={openLine}
-        onBackgroundClick={() => (selectedId ? setSelectedId(null) : openLine(null))}
-        onLocate={() => locate(openStation)}
-      />
+      {streetOpened && (
+        <div className="absolute inset-0 isolate" inert={view !== "street"}>
+          <MetroMap network={network} {...mapProps} />
+        </div>
+      )}
+      {view === "diagram" && network && <DiagramMap network={network} {...mapProps} />}
+      <MapViewSwitch view={view} onChange={(v) => updateAddress({ view: v === "street" ? null : v })} />
 
       <div className="pointer-events-none absolute inset-0 flex flex-col justify-between gap-3 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:w-[26.5rem] md:justify-start md:p-4">
         <div className="flex flex-col gap-2">

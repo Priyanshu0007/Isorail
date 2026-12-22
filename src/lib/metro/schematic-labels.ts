@@ -14,6 +14,8 @@ export interface LabelRequest {
   name: string;
   /** Lower goes first. 0–1 are the trip's own stations and are always shown. */
   rank: number;
+  /** Worth naming even where the name has to cross a line. */
+  insist?: boolean;
 }
 
 export interface Label {
@@ -26,7 +28,7 @@ export interface Label {
   rank: number;
 }
 
-interface Box {
+export interface Box {
   x1: number;
   y1: number;
   x2: number;
@@ -48,7 +50,7 @@ const SIDES: { dx: -1 | 0 | 1; dy: -1 | 0 | 1; cost: number }[] = [
 function settings(name: string): string[][] {
   const words = name.replace(/ \([^)]{7,}\)$/, "").split(" ");
   const whole = words.join(" ");
-  if (whole.length <= 12 || words.length === 1) return [[whole]];
+  if (words.length === 1) return [[whole]];
   let best: string[] | null = null;
   let longest = Infinity;
   for (let i = 1; i < words.length; i++) {
@@ -62,6 +64,7 @@ function settings(name: string): string[][] {
     }
   }
   if (!best) return [[whole]];
+  if (whole.length <= 12) return [[whole], best];
   return whole.length <= 18 ? [best, [whole]] : [best];
 }
 
@@ -82,6 +85,8 @@ export function placeLabels(
   size: number,
   clear: number,
   measure: (text: string, strong: boolean) => number,
+  /** Areas already spoken for, such as line badges. */
+  blocked: Box[] = [],
 ): Label[] {
   // Track as points no further apart than a character, so a box can count what it covers.
   const track: { p: Pt; weight: number }[] = [];
@@ -101,17 +106,21 @@ export function placeLabels(
     }
   }
 
-  const taken: Box[] = [];
+  const taken: Box[] = [...blocked];
   const placed: Label[] = [];
   const leading = size * 1.14;
 
-  for (const { id, name, rank } of [...requests].sort((a, b) => a.rank - b.rank)) {
+  for (const { id, name, rank, insist } of [...requests].sort((a, b) => a.rank - b.rank)) {
     const station = schematic.stations.get(id);
     if (!station) continue;
     const xs = station.at.map((p) => p[0]);
     const ys = station.at.map((p) => p[1]);
     const [cx, cy] = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
     if (cx < view.x || cx > view.x + view.w || cy < view.y || cy > view.y + view.h) continue;
+
+    // Only the track a name here could reach, so the whole network stays quick to place.
+    const widest = measure(name, rank <= 1) * size + clear * 2 + (Math.max(...xs) - Math.min(...xs));
+    const nearby = track.filter(({ p }) => Math.abs(p[0] - cx) < widest && Math.abs(p[1] - cy) < clear * 2 + leading * 2.5);
 
     let best: { score: number; box: Box; dx: -1 | 0 | 1; lines: string[] } | null = null;
 
@@ -125,7 +134,7 @@ export function placeLabels(
       const box: Box = { x1, y1, x2: x1 + width, y2: y1 + height };
       const outside = x1 < view.x || box.x2 > view.x + view.w || y1 < view.y || box.y2 > view.y + view.h;
       const near = size * 0.2;
-      const covered = track.reduce(
+      const covered = nearby.reduce(
         (sum, { p: [x, y], weight }) =>
           x > box.x1 - near && x < box.x2 + near && y > box.y1 - near * 0.4 && y < box.y2 + near * 0.4
             ? sum + weight
@@ -137,7 +146,7 @@ export function placeLabels(
       if (!best || score < best.score) best = { score, box, dx, lines };
     }
     // The trip's own stations are named even in a tight spot; the rest only where they fit cleanly.
-    if (!best || best.score > (rank <= 1 ? 200 : 1.7)) continue;
+    if (!best || best.score > (rank <= 1 ? 200 : insist ? 5 : 1.7)) continue;
 
     const { box, dx, lines } = best;
     taken.push({ x1: box.x1 - size * 0.4, y1: box.y1 - size * 0.2, x2: box.x2 + size * 0.4, y2: box.y2 + size * 0.2 });

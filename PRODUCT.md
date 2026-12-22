@@ -17,11 +17,11 @@ A Delhi Metro journey planner: pick a starting station and a destination, see th
 ## Screens
 
 - `/` is the landing page. It says what Isorail is, lets a visitor plan a trip on a line diagram, and links to the map.
-- `/map` is the journey planner on the city map. Its address holds the trip (`from`, `to`, `mode`) or an open line (`line`), so any view can be shared. Old links to `/?from=…&to=…` redirect here.
+- `/map` is the journey planner, on the city map or, with `view=diagram`, on a line diagram. Its address also holds the trip (`from`, `to`, `mode`) or an open line (`line`), so any view can be shared. Old links to `/?from=…&to=…` redirect here.
 
 ## Positioning
 
-Map-first, like Google Maps: the network is drawn on the real city map rather than on DMRC's schematic, and the route is planned from a bundled network dataset, so it keeps working when DMRC's own site does not.
+Map-first, like Google Maps: the network is drawn on the real city map (a line diagram is one tap away), and the route is planned from a bundled network dataset, so it keeps working when DMRC's own site does not.
 
 ## Operating Context
 
