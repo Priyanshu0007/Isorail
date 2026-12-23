@@ -52,6 +52,8 @@ interface MetroMapProps {
   onLineClick: (lineId: string) => void;
   onBackgroundClick: () => void;
   onLocate: () => Promise<void>;
+  /** Called once there is something to see. */
+  onDrawn: () => void;
 }
 
 const STYLE_URL = {
@@ -171,6 +173,7 @@ export function MetroMap(props: MetroMapProps) {
       created.keyboard.disableRotation();
       provideImages(created);
 
+      created.once("load", () => propsRef.current.onDrawn());
       let styled = false;
       created.on("style.load", () => {
         styled = true;

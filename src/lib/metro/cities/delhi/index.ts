@@ -13,6 +13,8 @@ export const delhi: CityDefinition = {
   name: "Delhi",
   metro: "Delhi Metro",
   center: CENTRE,
+  // India Gate.
+  icon: "M4 27h24M9 27V11M23 27V11M7.5 11h17V8h-17zM12 8V5h8v3M13 27v-8a3 3 0 0 1 6 0v8M9 15h2.5M20.5 15H23",
   operators: [
     {
       id: "DMRC",
@@ -24,7 +26,7 @@ export const delhi: CityDefinition = {
         reduced: { on: ["sunday"], slabs: [[2, 11], [5, 11], [12, 21], [21, 32], [32, 43], [Infinity, 54]] },
         excludes: ["airport-express"],
       },
-      published: false,
+      published: "none",
     },
     {
       id: "NMRC",
@@ -34,7 +36,7 @@ export const delhi: CityDefinition = {
         everyday: [[1, 10], [2, 15], [6, 20], [9, 30], [16, 40], [Infinity, 50]],
         reduced: { on: ["sunday", "national-holiday"], slabs: [[2, 10], [6, 15], [9, 20], [16, 30], [Infinity, 40]] },
       },
-      published: true,
+      published: "all",
     },
   ],
   network: joinNetworks(dmrc, nmrc),

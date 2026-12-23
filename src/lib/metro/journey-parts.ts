@@ -36,7 +36,7 @@ export const walksFrom = (walks: WalkLink[], stationId: string): WalkLink[] =>
 
 /** The time each change at one station takes, walks and their waits left out. */
 export function changeSeconds({ durationS, legs, walks }: Pick<Journey, "durationS" | "legs" | "walks">): number {
-  const changes = legs.length - 1 - walks.filter((w) => w.waitS > 0).length;
+  const changes = legs.filter((l) => !l.staysOn).length - 1 - walks.filter((w) => w.waitS > 0).length;
   const spent = [...legs.map((l) => l.durationS), ...walks.map((w) => w.durationS + w.waitS)];
   return changes > 0 ? Math.max(60, (durationS - spent.reduce((sum, s) => sum + s, 0)) / changes) : 0;
 }

@@ -27,6 +27,8 @@ export interface PlannedLeg {
   durationS: number;
   /** Name of the terminus in the direction of travel. */
   towards: string;
+  /** The same train as the leg before. */
+  staysOn: boolean;
 }
 
 export interface PlannedRoute {
@@ -54,7 +56,8 @@ interface Edge {
 /**
  * Shortest path between two stations: Dijkstra over station-on-line nodes.
  * Riding a segment costs its duration; changing line costs INTERCHANGE_S, or a walk and a wait
- * where the lines meet at two stations.
+ * where the lines meet at two stations. Staying on a through train costs nothing in the answer,
+ * but isn't looked for: where a network offers another way, the search may pick that instead.
  */
 export function findRoute(
   map: NetworkMap,
@@ -97,7 +100,7 @@ export function findRoute(
       }
     }
   }
-  if (!end) throw new RouteError(`No route from "${from.id}" to "${to.id}"`, "no-route");
+  if (!end) throw new RouteError(`${from.name} and ${to.name} are on lines that don’t connect.`, "no-route");
 
   const path: NodeId[] = [end];
   while (prev.has(path[0]!)) path.unshift(prev.get(path[0]!)!);
@@ -171,8 +174,19 @@ function buildRoute(map: NetworkMap, path: { stationId: string; lineId: string }
       const order = run.stationIds.map((id) => line.stationIds.indexOf(id));
       const forward = order.every((at, i) => i === 0 || at > order[i - 1]!);
       const terminus = forward ? line.stationIds.at(-1)! : line.stationIds[0]!;
-      return { ...run, distanceM, durationS, towards: nameOf(terminus) };
+      return { ...run, distanceM, durationS, towards: nameOf(terminus), staysOn: false };
     });
+  for (const [i, leg] of legs.entries()) {
+    const before = legs[i - 1];
+    if (!before) continue;
+    const [join, next] = leg.stationIds;
+    leg.staysOn =
+      before.stationIds.at(-1) === join &&
+      map.through.some(([a, at, b]) => {
+        const last = before.stationIds.at(-2);
+        return at === join && ((a === last && b === next) || (b === last && a === next));
+      });
+  }
 
   // Lines only change at one station, so where two runs don't meet the rider walked. The stretch of
   // a run before a first walk or after a last one is a single station, not a train.
@@ -186,7 +200,7 @@ function buildRoute(map: NetworkMap, path: { stationId: string; lineId: string }
     return [{ ...link, fromStationId, toStationId, waitS: between ? WALK_WAIT_S : 0 }];
   });
 
-  const interchanges = Math.max(0, legs.length - 1);
+  const interchanges = Math.max(0, legs.filter((l) => !l.staysOn).length - 1);
   const onFoot = walks.filter((w) => w.waitS > 0).length;
   return {
     legs,

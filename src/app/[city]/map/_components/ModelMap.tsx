@@ -1,6 +1,6 @@
 "use client";
 
-import { ClientOnly, Root, useConfigureContext, useFrame, useRootOrError } from "@typegpu/react";
+import { Root, useConfigureContext, useFrame } from "@typegpu/react";
 import { Landmark, RotateCw, TrainFront } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TgpuRoot } from "typegpu";
@@ -13,6 +13,7 @@ import {
 } from "@/app/[city]/map/_lib/model/network-model";
 import { calm, clamp, OrbitCamera, type Pose, type Px, type Vec3 } from "@/app/[city]/map/_lib/model/orbit-camera";
 import { labelAreas, namePlaces, placeSpots, type PlaceName, type PlaceSpot, type Standing } from "@/app/[city]/map/_lib/model/place-spots";
+import { useGpuRoot } from "@/app/[city]/map/_lib/model/gpu-root";
 import { TRACK_WIDTH } from "@/app/[city]/map/_lib/model/mesh";
 import { landmarkHeight } from "@/app/[city]/map/_lib/model/landmarks";
 import { createRenderer, type ModelTheme, type Renderer } from "@/app/[city]/map/_lib/model/renderer";
@@ -93,27 +94,16 @@ function readTheme(): ModelTheme {
   };
 }
 
-/** The diagram as a scale model, drawn with WebGPU. One graphics device serves every visit to it. */
-export function ModelMap({ open, ...props }: DiagramMapProps & { open: boolean }) {
+/** The diagram as a scale model, drawn with WebGPU. */
+export function ModelMap(props: DiagramMapProps) {
+  const root = useGpuRoot();
   return (
-    <Root>
-      <ClientOnly>{open && <WithDevice {...props} />}</ClientOnly>
-    </Root>
+    root && (
+      <Root root={root}>
+        <Model root={root} {...props} />
+      </Root>
+    )
   );
-}
-
-function WithDevice(props: DiagramMapProps) {
-  const result = useRootOrError();
-  const root = result.status === "fulfilled" ? result.value : null;
-  useEffect(() => {
-    if (!root) return reportNoWebGpu();
-    let live = true;
-    void root.device.lost.then(() => live && reportNoWebGpu());
-    return () => {
-      live = false;
-    };
-  }, [root]);
-  return root && <Model root={root} {...props} />;
 }
 
 function Model({ root, ...props }: DiagramMapProps & { root: TgpuRoot }) {
@@ -277,6 +267,7 @@ function Model({ root, ...props }: DiagramMapProps & { root: TgpuRoot }) {
   };
 
   const openedRef = useRef(false);
+  const drawnRef = useRef(false);
   useFrame(({ deltaSeconds }) => {
     const [renderer, context, theme] = [rendererRef.current, ctxRef.current, themeRef.current];
     if (!renderer || !context || !theme || !openedRef.current) return;
@@ -297,6 +288,10 @@ function Model({ root, ...props }: DiagramMapProps & { root: TgpuRoot }) {
       if (k > model.placesFrom.major * 0.85) setNearPlaces(true);
       renderer.draw(context as GPUCanvasContext, camera, theme);
       moveOverlay();
+      if (!drawnRef.current) {
+        drawnRef.current = true;
+        props.onDrawn();
+      }
       // Turned or zoomed far enough, the names no longer suit their places: they step back until
       // the model rests and they are placed again.
       const p = placedFor.current;
@@ -498,7 +493,7 @@ function Model({ root, ...props }: DiagramMapProps & { root: TgpuRoot }) {
         <canvas
           ref={setCanvas}
           aria-hidden="true"
-          className={cx("block size-full transition-opacity duration-300 ease-out", !ready && "opacity-0")}
+          className="block size-full"
         />
         <svg aria-hidden="true" className={cx("pointer-events-none absolute inset-0 size-full", !ready && "invisible")}>
           <text

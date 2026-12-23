@@ -1,7 +1,7 @@
 "use client";
 
 import { cx } from "@/lib/cx";
-import { formatDistance, formatDuration, plural } from "@/lib/format";
+import { formatDistance, formatDuration, listTickets, plural, sellers } from "@/lib/format";
 import { journeyParts } from "@/lib/metro/journey-parts";
 import type { Journey, Line, Station } from "@/lib/metro/types";
 
@@ -32,10 +32,12 @@ export function TripResult({ journey, linesById, stationsById, stale }: TripResu
           <>
             {plural(journey.stationCount, "stop")},{" "}
             {journey.interchanges === 0 ? "no changes" : plural(journey.interchanges, "change")}.{" "}
-            {tickets.length > 1 && `Two tickets: ${tickets.map((t) => `₹${t.amount} for ${t.operator}`).join(", ")}. `}
+            {tickets.length > 1 && `${listTickets(tickets)}. `}
             {official
-              ? `Time and fare from ${tickets.map((t) => t.operator).join(" and ")}.`
-              : "Time and fare are estimates."}
+              ? `Time and fare from ${sellers(tickets)}.`
+              : journey.fare && !journey.fare.estimated
+                ? `Fare from ${sellers(tickets)}, time estimated.`
+                : "Time and fare are estimates."}
           </>
         )}
       </p>
@@ -69,6 +71,7 @@ export function TripResult({ journey, linesById, stationsById, stale }: TripResu
               <Node />
               <p className="font-display text-[21px] leading-[1.3] font-semibold">{nameOf(leg.stationIds[0]!)}</p>
               <p className="mt-0.5 text-base leading-normal text-ink">
+                {leg.staysOn && "Stay on the train, now on "}
                 {line?.name}
                 {leg.towards && <span className="text-ink-2"> towards {leg.towards}</span>}
               </p>

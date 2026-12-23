@@ -2,18 +2,19 @@
 // nothing outside the folder names it.
 import "server-only";
 
-import type { FareTable } from "../fare";
+import type { Fares } from "../fare";
 import type {
   City, Diagram, JourneyLeg, LineStatus, NetworkMap, NetworkSource, Operator, PhoneView, PlaceKind, RouteMode, Station,
 } from "../types";
 
 export interface OperatorDefinition extends Operator {
-  fares: FareTable;
+  fares: Fares;
   /**
-   * True only when the fare table and `runTimesS` are both the operator's own, taken from what it
-   * publishes. Otherwise every time and fare on its lines is labelled as an estimate.
+   * Which figures are the operator's own, taken from what it publishes: `all` for its fares and
+   * `runTimesS`, `fares` when the times are estimates. The app labels the rest as estimates. Slabs by
+   * the kilometre only count when `trackM` is the operator's own too.
    */
-  published: boolean;
+  published: "all" | "fares" | "none";
 }
 
 /** `major` places are known to everyone, so they show before the rest. */
@@ -35,6 +36,8 @@ export interface LiveSource {
 }
 
 export interface CityDefinition extends City {
+  /** See `CitySummary`. It stands on a ground line at y = 27, so the icons line up in a list. */
+  icon: string;
   /** The first one runs every line that doesn't name another. */
   operators: OperatorDefinition[];
   network: NetworkSource;

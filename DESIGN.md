@@ -65,8 +65,9 @@ The planner has three views, switched by **MapViewSwitch** (top right; above the
 - **Walks** between two stations (Sector 52 to Sector 51) are dotted in `ink` in every view, and both stations are ringed as places to change. On a trip the walk is dotted on the map and on the steps rail, never a line colour.
 - Badges sit past the free ends of each line and in gaps wide enough to hold one.
 - Names keep their size while the diagram zooms and are placed again when it stops. Zoomed out, only interchanges and ends are named (every station, on a network of 30 or fewer), and a tap between stops picks the line.
-- Drawing shared with the landing page lives in `src/components/SchematicTrack.tsx`, the geometry in `src/lib/metro/schematic.ts`, each city's layout in its `diagram.ts`, and name placement in `src/lib/metro/schematic-labels.ts`.
-- The street map loads on first use, then waits behind the diagram, so switching back is instant.
+- Drawing shared with the landing page lives in `src/components/SchematicTrack.tsx`, the geometry in `src/lib/metro/schematic.ts`, each city's layout in its `diagram.ts` or, without one, worked out by `cities/sketch-diagram.ts`, and name placement in `src/lib/metro/schematic-labels.ts`.
+- The street map loads on first use, then waits behind the other views, so switching back is instant.
+- Switching views never leaves a gap: the old view stays, and keeps working, until the new one has drawn, then one fades over the other in 220 ms (`useViewFade`). A new view calls `onDrawn` when it has something to show. Reduced motion skips the fade, not the wait.
 
 ## 3D view
 
@@ -81,7 +82,7 @@ The diagram as a model on a table, drawn with TypeGPU (`ModelMap`, engine in `sr
 
 ## Components
 
-- **CitySwitcher**: the city's name with a chevron, which opens a list of the cities: a small tile striped in the metro's line colours, the name, and how many lines and stations. The current one is on `accent-soft` with a tick. Escape, a click outside or moving focus away closes it. On phones the list spans the bar the button is in. In the planner it ends with a link to the city's home page.
+- **CitySwitcher**: the city's name with a chevron, which opens a list of the cities: an icon of a landmark the city is known by, the name, and how many lines and stations. They go by name, in two columns from 640px and one on phones, where the list opens on the current city. Icons are outlines in `ink` with one stroke width, on a shared ground line; a new one must be told apart from the rest at 32px. The current one is on `accent-soft` with a tick. Escape, a click outside or moving focus away closes it. On phones the list spans the bar the button is in. In the planner it ends with a link to the city's home page.
 - **SearchCard**: the brand (hidden on phones when the route preference needs the room), the CitySwitcher, a Fastest / Fewest changes segmented control where trips can need a change, two station comboboxes joined by a dot–dotted line–pin glyph column, and a swap button.
 - **StationField**: an ARIA combobox. `look="box"` is the planner's filled field; `look="line"` is the landing page's underlined one. It ranks matches on name prefix, then word prefix, then substring, and accepts station codes. The starting field offers "Nearest station to me" first.
 - **Trip details sheet**: a bottom sheet on phones, collapsed to its summary with a "Show steps" control, and absent until a station, line or trip is picked so the map has the whole screen; a left column under the search card on desktop.
@@ -100,7 +101,7 @@ Station signage: white ground, a deep blue band, big friendly headlines, and the
 - **Type**: Anek Latin (`font-display`) for headlines, station names and times. Geist for the rest, 15px at the smallest outside the diagram.
 - **Shape**: buttons have a 6px radius and are at least 44px tall. The swap button is a circle. No cards and no shadows.
 - **TripFinder**: headline, underlined From and To, the diagram, then the route in words. On phones it is one column in that order; from 1024px the diagram fills the right side and stays put while the text scrolls.
-- **SchematicMap**: every line on the city's own layout, at 45° where it is drawn by hand, zoomed to the trip. The trip is in full colour and the rest is mixed down to 26%. A new trip glides the view and draws itself leg by leg; reduced motion skips both. Tapping a station makes it the destination. Names are measured in their real font and placed clear of the track (`src/lib/metro/schematic-labels.ts`). A new line or station in the data needs a place in the city's `diagram.ts`; the build fails if one is missing.
+- **SchematicMap**: every line on the city's own layout, on horizontals, verticals and 45° diagonals, zoomed to the trip. The trip is in full colour and the rest is mixed down to 26%. A new trip glides the view and draws itself leg by leg; reduced motion skips both. Tapping a station makes it the destination. Names are measured in their real font and placed clear of the track (`src/lib/metro/schematic-labels.ts`). A new line or station in the data needs a place in the city's `diagram.ts`, if it has one; the build fails if one is missing.
 - **Loops**: a line with `loopsBackTo` (Rapid Metro) is drawn as a loop here and on the city map. Trains run one way round it, so a trip back lights up the other side.
 - **TripResult**: time and fare, where they come from, and a rail in each leg's colour.
 - **HowItWorks**: four stops on a yellow line, vertical on phones and horizontal on desktop.
@@ -110,6 +111,6 @@ Station signage: white ground, a deep blue band, big friendly headlines, and the
 
 ## Honesty rules
 
-Times and fares count as official only when both are the operator's own, from its live planner or its published tables (`published` in the city's data): NMRC's and JMRC's are. A trip on both operators shows one total and says it takes two tickets, with each price.
+A time or a fare counts as official only when it is the operator's own, from its live planner or its published tables (`published` in the city's data). Where only the fare is, the fare stands plain and the time is labelled an estimate. A trip with several operators shows one total and says how many tickets it takes, with each price.
 
-When DMRC's planner did not answer, the time and fare are labelled "Estimated", with a one-line reason. Agra's are always labelled so, because UPMRC's own tables haven't been checked. Airport Express fares are never estimated; they show "Fare n/a".
+When DMRC's planner did not answer, or an operator's own tables couldn't be checked, time and fare are labelled "Estimated", with a one-line reason. Airport Express fares are never estimated; they show "Fare n/a".

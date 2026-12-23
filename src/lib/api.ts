@@ -20,6 +20,9 @@ export class ApiRequestError extends Error {
   }
 }
 
+/** True when the stations are on parts of a network that don't meet, so asking again won't help. */
+export const isNoRoute = (error: Error) => error instanceof ApiRequestError && error.code === "no-route";
+
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   const res = await fetch(path, { signal, headers: { Accept: "application/json" } });
   const body = (await res.json().catch(() => null)) as T | ApiError | null;

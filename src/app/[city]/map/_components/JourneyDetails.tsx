@@ -4,7 +4,7 @@ import { ChevronDown, CircleCheck, Footprints, Info, RotateCw } from "lucide-rea
 import { Fragment, useState } from "react";
 
 import { cx } from "@/lib/cx";
-import { formatDistance, formatDuration, plural } from "@/lib/format";
+import { formatDistance, formatDuration, listTickets, plural, sellers } from "@/lib/format";
 import { changeSeconds, journeyParts, type JourneyPart } from "@/lib/metro/journey-parts";
 import type { Estimate, Journey, JourneyLeg, JourneyWalk, Line, Station } from "@/lib/metro/types";
 
@@ -17,17 +17,18 @@ interface JourneyDetailsProps {
 }
 
 /** Why the answer is an estimate, for the operator whose part it is. */
-const whyEstimated = ({ operator, reason }: Estimate, part: string) =>
-  reason === "no-answer"
-    ? `${operator}’s planner didn’t answer, so ${part} is planned from the network map.`
+function whyEstimated({ operator, of, reason }: Estimate, part: string) {
+  if (reason === "no-answer") return `${operator}’s planner didn’t answer, so ${part} is planned from the network map.`;
+  return of === "time"
+    ? `The fare is ${operator}’s own. We haven’t confirmed its train times, so the time is worked out from the network map.`
     : `We haven’t confirmed ${operator}’s own times and fares, so ${part} is worked out from the network map.`;
+}
 
 /** The answer, first: time, fare, stops and changes, plus where the numbers came from. */
 export function JourneySummary({ journey, linesById }: Pick<JourneyDetailsProps, "journey" | "linesById">) {
   if (journey.legs.length === 0) return <WalkSummary walk={journey.walks[0]!} />;
   const official = journey.source === "official";
   const tickets = journey.fare?.tickets ?? [];
-  const operators = tickets.map((t) => t.operator).join(" and ");
   const notes = journey.estimates.map((e) => whyEstimated(e, tickets.length > 1 ? "its part" : "this"));
   if (journey.unpricedLineId) notes.push(`${linesById.get(journey.unpricedLineId)?.name} fares can’t be estimated.`);
   return (
@@ -52,12 +53,16 @@ export function JourneySummary({ journey, linesById }: Pick<JourneyDetailsProps,
           ) : (
             <Info className="size-3.5" strokeWidth={2.25} />
           )}
-          {official ? `${operators} ${tickets.length > 1 ? "fares" : "fare"} and time` : "Estimated time and fare"}
+          {official
+            ? `${sellers(tickets)} ${tickets.length > 1 ? "fares" : "fare"} and time`
+            : journey.fare && !journey.fare.estimated
+              ? `${sellers(tickets)} ${tickets.length > 1 ? "fares" : "fare"}, estimated time`
+              : "Estimated time and fare"}
         </p>
       </div>
       {tickets.length > 1 && (
         <p className="mt-2 text-[13px] text-ink tabular-nums">
-          Two tickets: {tickets.map((t) => `₹${t.amount} for ${t.operator}`).join(", ")}
+          {listTickets(tickets)}
         </p>
       )}
       {notes.length > 0 && <p className="mt-2 text-[12px] leading-snug text-ink-3">{notes.join(" ")}</p>}
@@ -99,8 +104,9 @@ export function JourneySteps({ journey, linesById, stationsById }: JourneyDetail
     let note: string | undefined;
     if (prev && part.kind === "ride") {
       const { name } = lineOf(part);
-      note =
-        prev.kind === "ride"
+      note = part.staysOn
+        ? `Stay on the train, now on ${name}`
+        : prev.kind === "ride"
           ? `Change to ${name} · about ${formatDuration(changeS)}`
           : `Board ${name}${prev.waitS > 0 ? ` · about ${formatDuration(prev.waitS)} wait` : ""}`;
     }
@@ -257,19 +263,28 @@ export function JourneySkeleton() {
   );
 }
 
-export function JourneyError({ message, onRetry }: { message: string; onRetry: () => void }) {
+interface JourneyErrorProps {
+  title?: string;
+  message: string;
+  /** Left out when asking again would give the same answer. */
+  onRetry?: () => void;
+}
+
+export function JourneyError({ title = "Couldn’t plan this route", message, onRetry }: JourneyErrorProps) {
   return (
     <div className="px-5 py-4" role="alert">
-      <p className="text-[15px] font-semibold text-ink">Couldn’t plan this route</p>
+      <p className="text-[15px] font-semibold text-ink">{title}</p>
       <p className="mt-1 text-[13px] text-ink-2">{message}</p>
-      <button
-        type="button"
-        onClick={onRetry}
-        className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-full bg-surface-2 px-4 text-[13px] font-medium text-ink hover:bg-surface-3"
-      >
-        <RotateCw className="size-3.5" strokeWidth={2.25} />
-        Try again
-      </button>
+      {onRetry && (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-full bg-surface-2 px-4 text-[13px] font-medium text-ink hover:bg-surface-3"
+        >
+          <RotateCw className="size-3.5" strokeWidth={2.25} />
+          Try again
+        </button>
+      )}
     </div>
   );
 }

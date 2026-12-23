@@ -5,8 +5,9 @@ import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { useViewFade } from "@/app/[city]/map/_lib/use-view-fade";
 import { useWebGpu } from "@/app/[city]/map/_lib/use-webgpu";
-import { api } from "@/lib/api";
+import { api, isNoRoute } from "@/lib/api";
 import { cx } from "@/lib/cx";
 import { haversineM } from "@/lib/metro/geo";
 import { walksFrom } from "@/lib/metro/journey-parts";
@@ -45,7 +46,7 @@ function updateAddress(changes: Partial<Record<"from" | "to" | "mode" | "line" |
 interface JourneyResult {
   key: string;
   journey?: Journey;
-  error?: string;
+  error?: Error;
 }
 
 /** Further than this from the nearest station, a rider isn't in the city. */
@@ -74,8 +75,11 @@ export function JourneyPlanner({ city, cities, changes }: JourneyPlannerProps) {
   // The street map loads on first use, then waits behind the diagram so switching back is instant.
   const [streetOpened, setStreetOpened] = useState(view === "street");
   if (view === "street" && !streetOpened) setStreetOpened(true);
-  const [modelOpened, setModelOpened] = useState(false);
-  if (view === "3d" && webGpu === "yes" && !modelOpened) setModelOpened(true);
+  const { layer, onDrawn } = useViewFade(view, "street");
+  const drawnBy = useMemo(
+    () => ({ street: () => onDrawn("street"), diagram: () => onDrawn("diagram"), "3d": () => onDrawn("3d") }),
+    [onDrawn],
+  );
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<MapTarget | null>(null);
   const [located, setLocated] = useState<Located | null>(null);
@@ -141,7 +145,7 @@ export function JourneyPlanner({ city, cities, changes }: JourneyPlannerProps) {
       .journey(city.id, f, t, m, ac.signal)
       .then((journey) => setResult({ key: requestKey, journey }))
       .catch((err: Error) => {
-        if (!ac.signal.aborted) setResult({ key: requestKey, error: err.message });
+        if (!ac.signal.aborted) setResult({ key: requestKey, error: err });
       });
     return () => ac.abort();
   }, [city.id, requestKey]);
@@ -235,7 +239,8 @@ export function JourneyPlanner({ city, cities, changes }: JourneyPlannerProps) {
   const getPadding = useCallback(() => {
     const card = cardRef.current?.getBoundingClientRect();
     if (window.innerWidth >= 768) {
-      return { top: 64, bottom: 72, left: (card?.right ?? 424) + 112, right: 160 };
+      // Line badges and pins stand above their stations: keep them clear of the view switch.
+      return { top: 92, bottom: 72, left: (card?.right ?? 424) + 112, right: 160 };
     }
     // 0 while the sheet is hidden.
     const sheetHeight = sheetRef.current?.getBoundingClientRect().height ?? 0;
@@ -299,7 +304,11 @@ export function JourneyPlanner({ city, cities, changes }: JourneyPlannerProps) {
     sheetKey = "journey";
     bodyLabel = "steps";
     if (current?.error) {
-      header = <JourneyError message={current.error} onRetry={() => setRetry((n) => n + 1)} />;
+      header = isNoRoute(current.error) ? (
+        <JourneyError title="No metro between these two" message={current.error.message} />
+      ) : (
+        <JourneyError message={current.error.message} onRetry={() => setRetry((n) => n + 1)} />
+      );
     } else if (journey) {
       header = <JourneySummary journey={journey} linesById={linesById} />;
       body = <JourneySteps journey={journey} linesById={linesById} stationsById={stationsById} />;
@@ -360,15 +369,26 @@ export function JourneyPlanner({ city, cities, changes }: JourneyPlannerProps) {
     onLocate: () => locate(openStation),
   };
 
+  const [street, diagram, model] = [layer("street"), layer("diagram"), layer("3d")];
   return (
     <main ref={mainRef} className="relative h-dvh w-full overflow-hidden bg-bg">
-      {streetOpened && (
-        <div className="absolute inset-0 isolate" inert={view !== "street"}>
-          <MetroMap city={city} network={network} {...mapProps} />
-        </div>
-      )}
-      {view === "diagram" && network && <DiagramMap network={network} {...mapProps} />}
-      {modelOpened && network && <ModelMap open={view === "3d"} network={network} {...mapProps} />}
+      <div className="absolute inset-0 isolate">
+        {streetOpened && (
+          <div className="absolute inset-0 isolate" inert={!street || street.inert}>
+            <MetroMap city={city} network={network} {...mapProps} onDrawn={drawnBy.street} />
+          </div>
+        )}
+        {diagram && network && (
+          <div key="diagram" {...diagram}>
+            <DiagramMap network={network} {...mapProps} onDrawn={drawnBy.diagram} />
+          </div>
+        )}
+        {model && network && webGpu === "yes" && (
+          <div key="3d" {...model}>
+            <ModelMap network={network} {...mapProps} onDrawn={drawnBy["3d"]} />
+          </div>
+        )}
+      </div>
       <MapViewSwitch
         view={view}
         webGpu={webGpu}

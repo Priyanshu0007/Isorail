@@ -7,7 +7,7 @@ related_targets: ["src/app/[city]/map/_components"]
 
 # Journey planner (`/{city}/map`)
 
-Mode: Operate. Daily commuters in Delhi, Jaipur and Agra plan a metro trip on a phone: pick start and destination, read line, direction, changes, time and fare.
+Mode: Operate. Daily commuters in 19 Indian cities plan a metro trip on a phone: pick start and destination, read line, direction, changes, time and fare.
 
 Constraints: data comes only from `/api/*`; estimated fare and time are labelled; line colour always paired with the line name or code.
 

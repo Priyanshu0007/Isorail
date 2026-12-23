@@ -67,8 +67,13 @@ Every page and endpoint belongs to a city: `/{city}`, `/{city}/map`, `/api/{city
 
 1. Copy `cities/agra/` to `cities/<id>/` and rename its export. The `id` is the city's place in the address.
 2. Fill `network.ts`: lines with a `#rrggbb` colour and station ids in running order, and stations with coordinates. List only stations that are open, and note each source and the date you checked it.
-3. Fill `index.ts`: operators with their fare tables, the example trip and the copy for the home page. Set `published: true` only when both the fares and `runTimesS` are the operator's own; otherwise the app labels them as estimates.
-4. Redo or remove the copied extras: `diagram.ts` (without one, a diagram is sketched from the coordinates) and `places.ts` for the 3D view (`places` can be an empty list). A city can also have `phoneView` for a network too big for a phone, and `live`.
+   - `trackM` holds metres of track between stations. Without it, distances (and fares by the kilometre) are guessed from straight lines.
+   - `runTimesS` holds the operator's own times. `through` lists where trains carry on from one line onto another.
+3. Fill `index.ts`: an icon, operators with their fares, the example trip and the copy for the home page.
+   - `icon` is a landmark riders know the city by, drawn in lines on a 32 × 32 grid and standing on y = 27.
+   - Fares are slabs (`by: "km"` or `"stations"`) or a station-to-station chart, which goes in `fares.ts` (see `cities/chennai/`). A line with its own ticket gets its own operator.
+   - `published` is `"all"` when fares and `runTimesS` are the operator's own, `"fares"` when only the fares are, and `"none"` otherwise. The app labels the rest as estimates.
+4. Redo or remove the copied extras: `diagram.ts` (without one, `sketch-diagram.ts` lays the lines out at 45° by itself, which is enough for most networks) and `places.ts` for the 3D view (`places` can be an empty list). A city can also have `phoneView` for a network too big for a phone, and `live`.
 5. Add it to `CITIES` in `cities/index.ts`, then run `pnpm build`. The pages, API, city list and maps follow by themselves.
 6. Look at `/<id>` and all three views of `/<id>/map`, on a phone and a desktop.
 

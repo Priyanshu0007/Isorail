@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { StationField } from "@/components/StationField";
-import { api } from "@/lib/api";
+import { api, isNoRoute } from "@/lib/api";
 import type { City, Diagram, Journey, Line, Station, WalkLink } from "@/lib/metro/types";
 
 import { SchematicMap } from "./SchematicMap";
@@ -29,7 +29,7 @@ export function TripFinder({ city, lines, stations, walks, diagram, example, chi
   const [toId, setToId] = useState<string | null>(example.toStationId);
   // The last trip that was answered stays on screen while the next one loads.
   const [journey, setJourney] = useState(example);
-  const [failed, setFailed] = useState<{ key: string; message: string } | null>(null);
+  const [failed, setFailed] = useState<{ key: string; error: Error } | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   const linesById = useMemo(() => new Map(lines.map((l) => [l.id, l])), [lines]);
@@ -47,13 +47,14 @@ export function TripFinder({ city, lines, stations, walks, diagram, example, chi
         setFailed(null);
       })
       .catch((err: Error) => {
-        if (!ac.signal.aborted) setFailed({ key, message: err.message });
+        if (!ac.signal.aborted) setFailed({ key, error: err });
       });
     return () => ac.abort();
   }, [city.id, key]);
 
   const answered = journey.fromStationId === fromId && journey.toStationId === toId;
-  const error = failed?.key === key ? failed : null;
+  const error = failed?.key === key ? failed.error : null;
+  const noRoute = error !== null && isNoRoute(error);
 
   return (
     <section
@@ -118,15 +119,19 @@ export function TripFinder({ city, lines, stations, walks, diagram, example, chi
       <div className="px-5 pt-5 pb-14 sm:px-8 lg:px-0 lg:pt-7">
         {error ? (
           <div role="alert">
-            <p className="font-display text-[21px] font-semibold">This trip didn’t load</p>
+            <p className="font-display text-[21px] font-semibold">
+              {noRoute ? "No metro between these two" : "This trip didn’t load"}
+            </p>
             <p className="mt-1 text-base text-ink-2">{error.message}</p>
-            <button
-              type="button"
-              onClick={() => setAttempt((n) => n + 1)}
-              className="mt-4 h-12 rounded-md bg-ink px-5 text-base font-semibold text-surface hover:bg-accent"
-            >
-              Try again
-            </button>
+            {!noRoute && (
+              <button
+                type="button"
+                onClick={() => setAttempt((n) => n + 1)}
+                className="mt-4 h-12 rounded-md bg-ink px-5 text-base font-semibold text-surface hover:bg-accent"
+              >
+                Try again
+              </button>
+            )}
           </div>
         ) : !key ? (
           <p className="text-[17px] text-ink-2">

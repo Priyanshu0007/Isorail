@@ -30,8 +30,8 @@ export interface CitySummary extends City {
   /** Lines as riders count them: a branch belongs to its trunk. */
   lineCount: number;
   stationCount: number;
-  /** Each line colour once. */
-  colors: string[];
+  /** A landmark riders know the city by: the `d` of an SVG path, drawn as lines on a 32 × 32 grid. */
+  icon: string;
 }
 
 export interface Line {
@@ -66,7 +66,7 @@ export interface Station {
   /** The operator's own station code (e.g. `RCK`), if riders can meet it. Searchable. */
   code?: string;
   name: string;
-  /** The town, where riders know it better than the station: "Greater Noida". Searchable. */
+  /** The town or another name riders know it by: "Greater Noida", "Tollygunge". Searchable. */
   area?: string;
   location: LatLng;
   /** One entry per line serving the station; more than one means an interchange. */
@@ -83,6 +83,12 @@ export interface WalkLink {
   durationS: number;
 }
 
+/**
+ * Where trains carry on from one line onto another, so riders stay on board: the stations before,
+ * at and after the join. It works both ways.
+ */
+export type ThroughRun = [before: string, join: string, after: string];
+
 /** A line as a city's data lists it. */
 export interface LineSource extends Omit<Line, "operator"> {
   /** The city's first operator unless given. */
@@ -94,8 +100,12 @@ export interface NetworkSource {
   stations: Station[];
   /** None unless given. */
   walks?: WalkLink[];
+  /** None unless given. */
+  through?: ThroughRun[];
   /** Published seconds from each station to the next, by line id. Other lines get estimates. */
   runTimesS?: Record<string, number[]>;
+  /** Metres of track from each station to the next, by line id. Other lines get estimates. */
+  trackM?: Record<string, number[]>;
 }
 
 /** A track section between two adjacent stations on one line. */
@@ -122,6 +132,7 @@ export interface NetworkMap {
   lines: Line[];
   stations: Station[];
   walks: WalkLink[];
+  through: ThroughRun[];
   segments: Segment[];
   bounds: Bounds;
 }
@@ -255,6 +266,8 @@ export interface JourneyLeg {
   towards: string | null;
   /** Only known when the operator's live planner answered. */
   platform: string | null;
+  /** True when it is the same train as the leg before, carrying on along another line. */
+  staysOn?: boolean;
 }
 
 /** A walk between two stations, in the direction it is walked. */
@@ -275,7 +288,9 @@ export interface Fare {
 
 export interface Estimate {
   operator: string;
-  /** `no-answer`: its live planner didn't answer. `unconfirmed`: its own times and fares aren't known. */
+  /** What is estimated: only the time, where the fare is the operator's own. */
+  of: "time" | "time-and-fare";
+  /** `no-answer`: its live planner didn't answer. `unconfirmed`: its own figures aren't known. */
   reason: "no-answer" | "unconfirmed";
 }
 

@@ -4,7 +4,7 @@ import type { PaddingOptions } from "maplibre-gl";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
 import {
-  areaOf, badgeSpots, freeInsets, namesStops, nameStations, nearestLine, nearestStation, strongStations, strokeAt, TEXT_PX,
+  areaOf, badgeSpots, freeInsets, isSmall, namesStops, nameStations, nearestLine, nearestStation, strongStations, strokeAt, TEXT_PX,
 } from "@/app/[city]/map/_lib/diagram";
 import { usePanZoom } from "@/app/[city]/map/_lib/use-pan-zoom";
 import { LineBadge } from "@/components/LineBadge";
@@ -35,6 +35,8 @@ export interface DiagramMapProps {
   onLineClick: (lineId: string) => void;
   onBackgroundClick: () => void;
   onLocate: () => Promise<void>;
+  /** Called once there is something to see. */
+  onDrawn: () => void;
 }
 
 const GROUND = "var(--diagram)";
@@ -94,7 +96,8 @@ export function DiagramMap(props: DiagramMapProps) {
   const insets = () => freeInsets(props.getPadding());
   /** For wide subjects: on a phone, the sides keep only what the badges at the lines' ends need. */
   const wideInsets = (side = 46) => freeInsets(props.getPadding(), { left: side, right: side });
-  const showAll = (ms?: number) => frame(bounds, wideInsets(), 40, ms);
+  // A small network has every station named, also beside the lines' ends.
+  const showAll = (ms?: number) => frame(bounds, wideInsets(isSmall(network) ? 96 : 46), 40, ms);
   const focusLine = focusLineId ? schematic.lines.find((l) => l.id === focusLineId) : undefined;
   const nearestId = located
     ? network.stations.find((s) => s.location.lat === located.nearest.lat && s.location.lng === located.nearest.lng)?.id
@@ -154,6 +157,12 @@ export function DiagramMap(props: DiagramMapProps) {
     return () => clearTimeout(t);
   }, [k, placedK]);
 
+  const drawn = placedK !== null;
+  const { onDrawn } = props;
+  useEffect(() => {
+    if (drawn) onDrawn();
+  }, [drawn, onDrawn]);
+
   const focusId = focusLine?.id ?? null;
   const strong = useMemo(
     () => strongStations(schematic, legs && journey, focusId ? linesById.get(focusId) : undefined),
@@ -194,7 +203,7 @@ export function DiagramMap(props: DiagramMapProps) {
   const tip = litSpot ?? (hover?.target.kind === "line" ? hover : null);
 
   return (
-    <div className="absolute inset-0 bg-diagram transition-opacity duration-150 ease-out starting:opacity-0">
+    <div className="absolute inset-0 bg-diagram">
       <div
         ref={boxRef}
         role="region"

@@ -1,6 +1,6 @@
 # Isorail
 
-A journey planner for Indian metros, on the real city map. It covers Delhi, Jaipur and Agra.
+A journey planner for Indian metros, on the real city map. It covers the 19 Indian cities with a metro open to passengers in December 2026, from Delhi's 275 stations to Patna's four.
 
 ```bash
 pnpm install

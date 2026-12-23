@@ -32,21 +32,28 @@ const statusCache = ttlCache<NetworkStatus>(STATUS_TTL_MS);
 const countStops = (legs: { stationIds: string[] }[]) =>
   legs.reduce((n, l) => n + l.stationIds.length - 1, 0);
 
-/** A route's trains by who runs them, in travel order. */
-function legsByOperator({ map }: CityData, route: PlannedRoute): Map<string, PlannedLeg[]> {
+/** Trains one operator runs one after another: what one of its tickets covers. */
+interface OperatorPart {
+  operator: string;
+  legs: PlannedLeg[];
+}
+
+/** A route split wherever the rider moves on to another operator, in travel order. */
+function partsByOperator({ map }: CityData, route: PlannedRoute): OperatorPart[] {
   const operatorOf = new Map(map.lines.map((l) => [l.id, l.operator]));
-  const groups = new Map<string, PlannedLeg[]>();
+  const parts: OperatorPart[] = [];
   for (const leg of route.legs) {
     const operator = operatorOf.get(leg.lineId)!;
-    groups.set(operator, [...(groups.get(operator) ?? []), leg]);
+    if (parts.at(-1)?.operator === operator) parts.at(-1)!.legs.push(leg);
+    else parts.push({ operator, legs: [leg] });
   }
-  return groups;
+  return parts;
 }
 
 const rideOn = (legs: PlannedLeg[]): Ride => ({
-  lineIds: legs.map((l) => l.lineId),
-  stations: countStops(legs),
-  distanceM: legs.reduce((sum, l) => sum + l.distanceM, 0),
+  from: legs[0]!.stationIds[0]!,
+  to: legs.at(-1)!.stationIds.at(-1)!,
+  legs: legs.map((l) => ({ lineId: l.lineId, stations: l.stationIds.length - 1, distanceM: l.distanceM })),
 });
 
 /**
@@ -60,47 +67,58 @@ function toJourney(
   answer: LiveAnswer | null,
 ): Journey {
   const now = new Date();
-  const groups = legsByOperator(city, route);
-  const answered = answer ? city.live!.operator : null;
-  const replaced = (answered && groups.get(answered)) || [];
+  const parts = partsByOperator(city, route);
+  const answered = answer ? parts.find((p) => p.operator === city.live!.operator) : undefined;
+  const replaced = answered?.legs ?? [];
 
   const legs = route.legs.flatMap((leg): JourneyLeg[] => {
     if (answer && leg === replaced[0]) return answer.legs;
     if (replaced.includes(leg)) return [];
-    const { lineId, stationIds, durationS, towards } = leg;
-    return [{ lineId, stationIds, durationS, towards, platform: null }];
+    const { lineId, stationIds, durationS, towards, staysOn } = leg;
+    return [{ lineId, stationIds, durationS, towards, platform: null, ...(staysOn && { staysOn }) }];
   });
 
   const tickets: { operator: string; amount: number }[] = [];
-  const estimates: Estimate[] = [];
+  const estimates = new Map<string, Estimate>();
   let unpricedLineId: string | null = null;
-  for (const [id, part] of groups) {
-    if (answer && id === answered) {
+  for (const part of parts) {
+    const id = part.operator;
+    if (answer && part === answered) {
       tickets.push({ operator: id, amount: answer.fare });
       continue;
     }
     const { fares, published } = city.operators.find((o) => o.id === id)!;
-    const ride = rideOn(part);
+    const ride = rideOn(part.legs);
     const amount = fareOf(fares, ride, now);
     if (amount === null) unpricedLineId ??= unpricedLine(fares, ride) ?? null;
     else tickets.push({ operator: id, amount });
-    if (!published) estimates.push({ operator: id, reason: city.live?.operator === id ? "no-answer" : "unconfirmed" });
+    if (published !== "all")
+      estimates.set(id, {
+        operator: id,
+        of: published === "fares" ? "time" : "time-and-fare",
+        reason: city.live?.operator === id ? "no-answer" : "unconfirmed",
+      });
   }
   const priced = tickets.length > 0 && unpricedLineId === null;
   const replacedS = replaced.reduce((sum, l) => sum + l.durationS, 0) + Math.max(0, replaced.length - 1) * INTERCHANGE_S;
 
   return {
     ...base,
-    source: estimates.length > 0 ? "estimate" : "official",
-    estimates,
+    source: estimates.size > 0 ? "estimate" : "official",
+    estimates: [...estimates.values()],
     fare: priced
-      ? { amount: tickets.reduce((sum, t) => sum + t.amount, 0), currency: "INR", estimated: estimates.length > 0, tickets }
+      ? {
+          amount: tickets.reduce((sum, t) => sum + t.amount, 0),
+          currency: "INR",
+          estimated: [...estimates.values()].some((e) => e.of === "time-and-fare"),
+          tickets,
+        }
       : null,
     unpricedLineId,
     durationS: answer ? route.durationS - replacedS + answer.durationS : route.durationS,
     distanceM: answer ? null : route.distanceM,
     stationCount: countStops(legs),
-    interchanges: Math.max(0, legs.length - 1),
+    interchanges: Math.max(0, legs.filter((l) => !l.staysOn).length - 1),
     legs,
     walks: route.walks,
     plannedAt: now.toISOString(),
@@ -123,11 +141,10 @@ export async function planJourney(
   // Validates the stations and gives the fallback in one step.
   const route = findRoute(map, fromStationId, toStationId, mode);
 
-  // A live planner only knows its own operator's lines: ask it for that stretch, if it is in one piece.
-  const part = (live && city.live && legsByOperator(city, route).get(city.live.operator)) || [];
-  const first = route.legs.indexOf(part[0]!);
-  const whole = part.length > 0 && part.every((leg, i) => route.legs[first + i] === leg);
-  if (!whole) return toJourney(city, base, route, null);
+  // A live planner only knows its own operator's lines: ask it for that stretch, if there is just one.
+  const known = live && city.live ? partsByOperator(city, route).filter((p) => p.operator === city.live!.operator) : [];
+  if (known.length !== 1) return toJourney(city, base, route, null);
+  const part = known[0]!.legs;
 
   const key = `${city.id}:${fromStationId}:${toStationId}:${mode}`;
   const cached = journeyCache.get(key);

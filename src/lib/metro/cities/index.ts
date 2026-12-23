@@ -5,14 +5,33 @@ import "server-only";
 import { buildNetworkMap } from "../network";
 import type { CitySummary, Diagram, NetworkMap } from "../types";
 import { agra } from "./agra";
+import { ahmedabad } from "./ahmedabad";
+import { bengaluru } from "./bengaluru";
+import { bhopal } from "./bhopal";
 import { checkCity } from "./check";
+import { chennai } from "./chennai";
 import type { CityDefinition } from "./define";
 import { delhi } from "./delhi";
+import { hyderabad } from "./hyderabad";
+import { indore } from "./indore";
 import { jaipur } from "./jaipur";
+import { kanpur } from "./kanpur";
+import { kochi } from "./kochi";
+import { kolkata } from "./kolkata";
+import { lucknow } from "./lucknow";
+import { meerut } from "./meerut";
+import { mumbai } from "./mumbai";
+import { nagpur } from "./nagpur";
+import { naviMumbai } from "./navi-mumbai";
+import { patna } from "./patna";
+import { pune } from "./pune";
 import { sketchDiagram } from "./sketch-diagram";
 
-/** In the order the city switcher lists them. The first is where new visitors land. */
-const CITIES: CityDefinition[] = [delhi, jaipur, agra];
+/** The first is where new visitors land. Lists of cities go by name. */
+const CITIES: CityDefinition[] = [
+  delhi, mumbai, bengaluru, hyderabad, chennai, kolkata, ahmedabad, pune, nagpur,
+  kochi, jaipur, lucknow, kanpur, agra, meerut, indore, bhopal, patna, naviMumbai,
+];
 
 /** A city with its network built and its data checked. */
 export interface CityData extends CityDefinition {
@@ -42,13 +61,13 @@ export const isCityId = (id: string) => CITIES.some((c) => c.id === id);
 /** For `generateStaticParams`: every `[city]` route is prerendered once per city. */
 export const cityParams = () => CITIES.map(({ id }) => ({ city: id }));
 
+/** By name, so a rider can find theirs in a long list. */
 export const citySummaries = (): CitySummary[] =>
-  CITIES.map(({ id }) => {
-    const { name, metro, center, map } = getCity(id)!;
+  CITIES.toSorted((a, b) => a.name.localeCompare(b.name, "en")).map(({ id }) => {
+    const { name, metro, center, icon, map } = getCity(id)!;
     return {
-      id, name, metro, center,
+      id, name, metro, center, icon,
       lineCount: new Set(map.lines.map((l) => l.code)).size,
       stationCount: map.stations.length,
-      colors: [...new Set(map.lines.map((l) => l.color))],
     };
   });

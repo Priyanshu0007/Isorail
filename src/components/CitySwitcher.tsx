@@ -24,11 +24,17 @@ export function CitySwitcher({ cities, cityId, to, look }: CitySwitcherProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const menuId = useId();
   const current = cities.find((c) => c.id === cityId)!;
 
   useEffect(() => {
     if (!open) return;
+    // Where the list scrolls, it opens on the city on screen.
+    const list = listRef.current!;
+    const row = list.querySelector<HTMLElement>("[aria-current]")!;
+    list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top - (list.clientHeight - row.offsetHeight) / 2;
+
     const onPointerDown = (e: PointerEvent) => {
       if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -82,13 +88,18 @@ export function CitySwitcher({ cities, cityId, to, look }: CitySwitcherProps) {
         id={menuId}
         hidden={!open}
         className={cx(
-          "absolute top-[calc(100%+0.5rem)] z-30 origin-top-left rounded-2xl bg-surface p-1.5 text-ink shadow-float transition-[opacity,scale] duration-150 ease-out sm:left-0 sm:w-72 starting:scale-[0.97] starting:opacity-0 motion-reduce:transition-none",
+          "absolute top-[calc(100%+0.5rem)] z-30 origin-top-left rounded-2xl bg-surface p-1.5 text-ink shadow-float transition-[opacity,scale] duration-150 ease-out sm:left-0 sm:w-[33rem] starting:scale-[0.97] starting:opacity-0 motion-reduce:transition-none",
           look === "band" ? "max-sm:inset-x-3" : "max-sm:inset-x-0",
         )}
       >
-        <ul aria-label="Cities" className="max-h-[min(26rem,60dvh)] overflow-y-auto overscroll-contain">
+        {/* Read down the columns, like an index. */}
+        <ul
+          ref={listRef}
+          aria-label="Cities"
+          className="max-h-[64dvh] overflow-y-auto overscroll-contain sm:max-h-[calc(100dvh-9.5rem)] sm:columns-2 sm:gap-1.5"
+        >
           {cities.map((city) => (
-            <li key={city.id}>
+            <li key={city.id} className="break-inside-avoid">
               <Link
                 href={to === "map" ? `/${city.id}/map` : `/${city.id}`}
                 aria-current={city.id === cityId ? "true" : undefined}
@@ -96,7 +107,7 @@ export function CitySwitcher({ cities, cityId, to, look }: CitySwitcherProps) {
                   rememberCity(city.id);
                   setOpen(false);
                 }}
-                className="flex min-h-14 items-center gap-3 rounded-[10px] px-2.5 py-2 transition-colors hover:bg-surface-2 aria-[current]:bg-accent-soft"
+                className="flex min-h-13 items-center gap-3 rounded-[10px] px-2.5 py-1.5 transition-colors hover:bg-surface-2 aria-[current]:bg-accent-soft"
               >
                 <CityRow city={city} />
                 {city.id === cityId && (

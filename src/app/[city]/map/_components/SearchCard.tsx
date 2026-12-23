@@ -55,9 +55,9 @@ export function SearchCard({
 }: SearchCardProps) {
   return (
     <div ref={cardRef} className="pointer-events-auto rounded-2xl bg-surface p-3 shadow-float">
-      <div className="relative mb-2 flex items-center justify-between gap-3 pl-1">
+      <div className="relative mb-2 flex items-center justify-between gap-1 pl-1">
         <h1 className="sr-only">{city.metro} map</h1>
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-0.5">
           <Link
             href={`/${city.id}`}
             // Phones have no room for it beside the route preference; the city list leads home too.
@@ -80,7 +80,7 @@ export function SearchCard({
                 aria-checked={mode === m.value}
                 onClick={() => onModeChange(m.value)}
                 className={cx(
-                  "h-7 whitespace-nowrap rounded-full px-3 text-[13px] font-medium transition-colors",
+                  "h-7 whitespace-nowrap rounded-full px-2.5 text-[13px] max-[23rem]:px-1.5 max-[23rem]:text-[12px] font-medium transition-colors",
                   mode === m.value ? "bg-surface text-ink shadow-sm" : "text-ink-2 hover:text-ink",
                 )}
               >

@@ -25,9 +25,9 @@ export default function NotFound() {
         <p className="mt-3 max-w-[34rem] text-[17px] leading-[1.55] text-ink-2">
           The address may be mistyped, or name a city Isorail doesn’t cover yet. These are the ones it does.
         </p>
-        <ul className="mt-6 max-w-[30rem] border-b border-hairline">
+        <ul className="mt-6 max-w-[64rem] gap-x-10 sm:columns-2 lg:columns-3">
           {citySummaries().map((city) => (
-            <li key={city.id} className="border-t border-hairline">
+            <li key={city.id} className="break-inside-avoid border-b border-hairline">
               <Link href={`/${city.id}`} className="flex min-h-16 items-center gap-4 px-2 py-3 transition-colors hover:bg-surface-2">
                 <CityRow city={city} />
               </Link>
