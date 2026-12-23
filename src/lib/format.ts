@@ -17,6 +17,21 @@ export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+interface Ticket {
+  operator: string;
+  amount: number;
+}
+
+/** "Two tickets: ₹21 for DMRC, ₹20 for NMRC" */
+export function listTickets(tickets: Ticket[]): string {
+  const count = ["No", "One", "Two", "Three", "Four"][tickets.length] ?? tickets.length;
+  return `${count} tickets: ${tickets.map((t) => `₹${t.amount} for ${t.operator}`).join(", ")}`;
+}
+
+/** Whose tickets they are, each named once: "DMRC and NMRC". */
+export const sellers = (tickets: Ticket[]): string =>
+  new Intl.ListFormat("en-GB").format(new Set(tickets.map((t) => t.operator)));
+
 /** Black or white, whichever has more contrast on a line colour. */
 export function inkOn(hex: string): string {
   const n = Number.parseInt(hex.slice(1), 16);

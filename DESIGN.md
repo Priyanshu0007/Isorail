@@ -2,14 +2,14 @@
 
 The visual system of Isorail, as built. Tokens live in `src/app/globals.css`. There are two worlds that share token names:
 
-- **The planner** (`/map`, `src/app/map/_components/`): everything below up to "Landing page".
-- **The landing page** (`/`, `src/app/(marketing)/_components/`): station signage, described in "Landing page".
+- **The planner** (`/{city}/map`, `src/app/[city]/map/_components/`): everything below up to "Landing page".
+- **The landing page** (`/{city}`, `src/app/[city]/(marketing)/_components/`) and the "not found" page: station signage, described in "Landing page".
 
-`LineBadge` and `StationField` serve both and live in `src/components/`.
+`LineBadge`, `StationField` and `CitySwitcher` serve both and live in `src/components/`.
 
 ## Principle
 
-A Google-Maps-style tool: the map fills the screen and white floating sheets sit on it. The street map is quiet grey so that DMRC's official line colours are the only strong colour on screen. Brand lives in precision, not decoration.
+A Google-Maps-style tool: the map fills the screen and white floating sheets sit on it. The street map is quiet grey so that the metro's line colours are the only strong colour on screen. Brand lives in precision, not decoration.
 
 ## Colour
 
@@ -28,7 +28,7 @@ Light by day and dark at night, following the system setting. Every token is red
 | `hairline` | `#e2e5e9` | `#2d333a` | Dividers |
 | `accent` | `#1d58d0` | `#7ea6ff` | Focus, start marker, the "Go here" action, selection |
 | `accent-soft` | `#e7eefb` | `#1d2940` | Selected list row, text selection |
-| `river` | `#c9d9e6` | `#15283a` | The Yamuna in the 3D view |
+| `river` | `#c9d9e6` | `#15283a` | The city's river in the 3D view |
 | `place` | `#7a4a1e` | `#e0b586` | Names of public places in the 3D view |
 | `ok` / `danger` | `#1a7f45` / `#b42318` | `#5fd18e` / `#ff8a80` | Official data, disruptions, errors |
 
@@ -49,7 +49,7 @@ Geist Sans throughout, one family. Product scale: 26/22px for the trip time and 
 - Dark basemap: motorways and runways are repainted from pure black to `surface-2`, and place names drop to 55%, so the metro stays the loudest thing on the map.
 - Network: each line is a smooth curve through its stations, in its colour over a `surface` casing. Stations are `surface` dots ringed in their line colour; interchanges are larger and ringed in `ink`.
 - Badges: every line carries its code badge on the map, placed where it has most room, and repeated along the line from zoom 12. A line is never identified by colour alone.
-- Names: interchanges and termini at every zoom, every station from 12. Long asides in brackets are dropped on the map only.
+- Names: interchanges and termini at every zoom, every station from 12, or at any zoom on a network of 30 stations or fewer. Long asides in brackets are dropped on the map only.
 - Hover (pointer devices): the line thickens or the station grows, and a tooltip names it. Hovering a row in the panel lights up the same thing on the map.
 - Focused line: clicking a line, on the map or in the list, fades the rest to 16%, names every station beside the line and opens its station list.
 - Route (the signature move): the chosen route draws itself from start to destination (900 ms, skipped under reduced motion), thicker, in each leg's line colour, with small arrows for the direction of travel. The rest of the network fades to 18%. Changes and both ends get `ink` rings and bold labels.
@@ -58,19 +58,20 @@ Geist Sans throughout, one family. Product scale: 26/22px for the trip time and 
 
 ## Diagram view
 
-`/map` has three views, switched by **MapViewSwitch** (top right; above the sheet on phones) and kept in the address as `view=diagram` or `view=3d`. Search, panels, trips and picked lines are the same in both.
+The planner has three views, switched by **MapViewSwitch** (top right; above the sheet on phones) and kept in the address as `view=diagram` or `view=3d`. Search, panels, trips and picked lines are the same in both.
 
 - **DiagramMap** draws the landing page's schematic, edge to edge, on `diagram` (white by day, `bg` at night). Drag, pinch, scroll, arrow keys and plus or minus move it; a drag glides to a stop and resists past the edge. Reduced motion skips the glides.
 - Lines have their full colour until a trip or a picked line fades the rest to 26%. Interchanges are ringed in `ink`, other stops are dots.
 - **Walks** between two stations (Sector 52 to Sector 51) are dotted in `ink` in every view, and both stations are ringed as places to change. On a trip the walk is dotted on the map and on the steps rail, never a line colour.
 - Badges sit past the free ends of each line and in gaps wide enough to hold one.
-- Names keep their size while the diagram zooms and are placed again when it stops. Zoomed out, only interchanges and ends are named, and a tap between stops picks the line.
-- Drawing shared with the landing page lives in `src/components/SchematicTrack.tsx`, the layout in `src/lib/metro/schematic.ts`, and name placement in `src/lib/metro/schematic-labels.ts`.
-- The street map loads on first use, then waits behind the diagram, so switching back is instant.
+- Names keep their size while the diagram zooms and are placed again when it stops. Zoomed out, only interchanges and ends are named (every station, on a network of 30 or fewer), and a tap between stops picks the line.
+- Drawing shared with the landing page lives in `src/components/SchematicTrack.tsx`, the geometry in `src/lib/metro/schematic.ts`, each city's layout in its `diagram.ts` or, without one, worked out by `cities/sketch-diagram.ts`, and name placement in `src/lib/metro/schematic-labels.ts`.
+- The street map loads on first use, then waits behind the other views, so switching back is instant.
+- Switching views never leaves a gap: the old view stays, and keeps working, until the new one has drawn, then one fades over the other in 220 ms (`useViewFade`). A new view calls `onDrawn` when it has something to show. Reduced motion skips the fade, not the wait.
 
 ## 3D view
 
-The diagram as a model on a table, drawn with TypeGPU (`ModelMap`, engine in `src/app/map/_lib/model/`). It is offered only where the browser has a working WebGPU adapter: elsewhere the option is greyed out and says why, and `view=3d` shows the diagram.
+The diagram as a model on a table, drawn with TypeGPU (`ModelMap`, engine in `src/app/[city]/map/_lib/model/`). It is offered only where the browser has a working WebGPU adapter: elsewhere the option is greyed out and says why, and `view=3d` shows the diagram.
 
 - The lines lie **flat**, on the diagram's own geometry. Depth comes from the camera, soft shadows and the buildings, never from raising a line. The floor is plain: no reflections and no coloured glow.
 - It opens as the flat diagram, then leans back. Drag moves it, right-drag or twist turns and tilts it, pinch, scroll and plus or minus zoom; Shift with the arrow keys turns it. Reduced motion skips the opening, the glides and the train ride.
@@ -81,32 +82,35 @@ The diagram as a model on a table, drawn with TypeGPU (`ModelMap`, engine in `sr
 
 ## Components
 
-- **SearchCard**: the brand, a Fastest / Fewest changes segmented control, two station comboboxes joined by a dot–dotted line–pin glyph column, and a swap button.
-- **StationField**: an ARIA combobox. `look="box"` is the planner's filled field; `look="line"` is the landing page's underlined one. It ranks matches on name prefix, then word prefix, then substring, and accepts DMRC station codes. The starting field offers "Nearest station to me" first.
-- **Trip details sheet**: a bottom sheet on phones, collapsed to its summary with a "Show steps" control; a left column under the search card on desktop.
+- **CitySwitcher**: the city's name with a chevron, which opens a list of the cities: an icon of a landmark the city is known by, the name, and how many lines and stations. They go by name, in two columns from 640px and one on phones, where the list opens on the current city. Icons are outlines in `ink` with one stroke width, on a shared ground line; a new one must be told apart from the rest at 32px. The current one is on `accent-soft` with a tick. Escape, a click outside or moving focus away closes it. On phones the list spans the bar the button is in. In the planner it ends with a link to the city's home page.
+- **SearchCard**: the brand (hidden on phones when the route preference needs the room), the CitySwitcher, a Fastest / Fewest changes segmented control where trips can need a change, two station comboboxes joined by a dot–dotted line–pin glyph column, and a swap button.
+- **StationField**: an ARIA combobox. `look="box"` is the planner's filled field; `look="line"` is the landing page's underlined one. It ranks matches on name prefix, then word prefix, then substring, and accepts station codes. The starting field offers "Nearest station to me" first.
+- **Trip details sheet**: a bottom sheet on phones, collapsed to its summary with a "Show steps" control, and absent until a station, line or trip is picked so the map has the whole screen; a left column under the search card on desktop.
 - **JourneySteps**: a vertical rail in each leg's line colour, with `ink`-ringed nodes at the start, each change and the destination. Intermediate stops expand per leg.
 - **MapControls**: bottom right. Nearest station and whole network everywhere; zoom buttons on desktop only. The 3D view adds turn, "Places nearby" and, on a trip, the train.
 - **MapTooltip**: a station's name and line badges, or a line's badge, name and station count.
 - **StationCard**: shown when a station on the map is tapped; offers Start here / Go here, and opens any line that serves it.
 - **LineCard**: a picked line's terminals, status and every station in order on a rail in its colour, with badges where you can change.
-- **LinesOverview**: the idle state. It lists every line with its terminals and any live disruption; tapping a line opens its LineCard.
+- **LinesOverview**: the idle state, on desktop only. It lists every line with its terminals and any live disruption; tapping a line opens its LineCard.
 
 ## Landing page
 
-Station signage: white ground, a deep blue band, big friendly headlines, and DMRC's line colours as the only other colour. It looks the same by day and night.
+Station signage: white ground, a deep blue band, big friendly headlines, and the metro's line colours as the only other colour. It looks the same by day and night.
 
 - **Tokens**: `[data-world="signage"]` on the layout's wrapper redefines the shared tokens (`ink` is `#10295c`, `surface` and `bg` are white). Never set them on `:root`: Next keeps a page you leave in the DOM, so they would leak onto the map. `band`, `on-band` and `on-band-2` are for the header and footer; `line-yellow` is for drawn lines that aren't a real one.
 - **Type**: Anek Latin (`font-display`) for headlines, station names and times. Geist for the rest, 15px at the smallest outside the diagram.
 - **Shape**: buttons have a 6px radius and are at least 44px tall. The swap button is a circle. No cards and no shadows.
 - **TripFinder**: headline, underlined From and To, the diagram, then the route in words. On phones it is one column in that order; from 1024px the diagram fills the right side and stays put while the text scrolls.
-- **SchematicMap**: every line on a 45° layout (`src/lib/metro/schematic.ts`), zoomed to the trip. The trip is in full colour and the rest is mixed down to 26%. A new trip glides the view and draws itself leg by leg; reduced motion skips both. Tapping a station makes it the destination. Names are measured in their real font and placed clear of the track (`src/lib/metro/schematic-labels.ts`). A new line or station in the data needs a place in `schematic.ts`, which throws if one is missing.
+- **SchematicMap**: every line on the city's own layout, on horizontals, verticals and 45° diagonals, zoomed to the trip. The trip is in full colour and the rest is mixed down to 26%. A new trip glides the view and draws itself leg by leg; reduced motion skips both. Tapping a station makes it the destination. Names are measured in their real font and placed clear of the track (`src/lib/metro/schematic-labels.ts`). A new line or station in the data needs a place in the city's `diagram.ts`, if it has one; the build fails if one is missing.
 - **Loops**: a line with `loopsBackTo` (Rapid Metro) is drawn as a loop here and on the city map. Trains run one way round it, so a trip back lights up the other side.
 - **TripResult**: time and fare, where they come from, and a rail in each leg's colour.
 - **HowItWorks**: four stops on a yellow line, vertical on phones and horizontal on desktop.
-- **LineStrips**: every line as a strip with one dot per station, opening `/map?line=…`.
+- **LineStrips**: every line as a strip with one dot per station, opening it on the map. A single line takes the full width.
+- **Copy** adapts to the city: changes are only mentioned where a trip can need one.
+- **Focus** on the blue band is ringed in `on-band`, since `accent` can't be seen there.
 
 ## Honesty rules
 
-The Aqua Line's times and fares are NMRC's own. A trip on both operators shows one total and says it takes two tickets, with each price.
+A time or a fare counts as official only when it is the operator's own, from its live planner or its published tables (`published` in the city's data). Where only the fare is, the fare stands plain and the time is labelled an estimate. A trip with several operators shows one total and says how many tickets it takes, with each price.
 
-When DMRC's planner did not answer, the time and fare are labelled "Estimated", with a one-line reason. Airport Express fares are never estimated; they show "Fare n/a".
+When DMRC's planner did not answer, or an operator's own tables couldn't be checked, time and fare are labelled "Estimated", with a one-line reason. Airport Express fares are never estimated; they show "Fare n/a".

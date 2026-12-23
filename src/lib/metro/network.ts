@@ -1,7 +1,5 @@
 import "server-only";
 
-import { delhiDmrc } from "./data/delhi-dmrc";
-import { nmrcAqua } from "./data/nmrc-aqua";
 import { boundsOf, haversineM } from "./geo";
 import { runningOrder } from "./running-order";
 import type {
@@ -23,11 +21,22 @@ const DWELL_S = 25;
 export const segmentKey = (lineId: string, a: string, b: string) =>
   a < b ? `${lineId}:${a}:${b}` : `${lineId}:${b}:${a}`;
 
+/** Several operators' networks in one city, as one. */
+export const joinNetworks = (...sources: NetworkSource[]): NetworkSource => ({
+  lines: sources.flatMap((s) => s.lines),
+  stations: sources.flatMap((s) => s.stations),
+  walks: sources.flatMap((s) => s.walks ?? []),
+  through: sources.flatMap((s) => s.through ?? []),
+  runTimesS: Object.assign({}, ...sources.map((s) => s.runTimesS)),
+  trackM: Object.assign({}, ...sources.map((s) => s.trackM)),
+});
+
 /**
  * Checks a network source for consistency and derives segments (with estimated
  * distance and time) and map bounds. Throws on inconsistent data.
  */
-export function buildNetworkMap(source: NetworkSource): NetworkMap {
+export function buildNetworkMap(source: NetworkSource, mainOperator: string): NetworkMap {
+  const walks = source.walks ?? [];
   const stationsById = new Map(source.stations.map((s) => [s.id, s]));
   const linesById = new Map(source.lines.map((l) => [l.id, l]));
   const problems: string[] = [];
@@ -53,18 +62,22 @@ export function buildNetworkMap(source: NetworkSource): NetworkMap {
         problems.push(`station ${station.id} is not on line ${line.id}'s station list`);
     }
   }
-  for (const { fromStationId, toStationId } of source.walks) {
+  for (const { fromStationId, toStationId } of walks) {
     for (const id of [fromStationId, toStationId])
       if (!stationsById.has(id)) problems.push(`a walk names unknown station ${id}`);
   }
-  for (const [lineId, times] of Object.entries(source.runTimesS ?? {})) {
-    const line = linesById.get(lineId);
-    if (!line) problems.push(`run times for unknown line ${lineId}`);
-    else if (times.length !== runningOrder(line).length - 1)
-      problems.push(`line ${lineId} has ${times.length} run times for ${line.stationIds.length} stations`);
+  for (const id of (source.through ?? []).flat())
+    if (!stationsById.has(id)) problems.push(`a through run names unknown station ${id}`);
+  for (const [what, lists] of [["run times", source.runTimesS], ["track lengths", source.trackM]] as const) {
+    for (const [lineId, list] of Object.entries(lists ?? {})) {
+      const line = linesById.get(lineId);
+      if (!line) problems.push(`${what} for unknown line ${lineId}`);
+      else if (list.length !== runningOrder(line).length - 1)
+        problems.push(`line ${lineId} has ${list.length} ${what} for ${line.stationIds.length} stations`);
+    }
   }
   if (problems.length > 0) {
-    throw new Error(`Invalid network "${source.network.id}":\n- ${problems.join("\n- ")}`);
+    throw new Error(`Invalid network:\n- ${problems.join("\n- ")}`);
   }
 
   const segments: Segment[] = [];
@@ -74,7 +87,8 @@ export function buildNetworkMap(source: NetworkSource): NetworkMap {
     for (let i = 0; i < ids.length - 1; i++) {
       const from = stationsById.get(ids[i]!)!;
       const to = stationsById.get(ids[i + 1]!)!;
-      const distanceM = Math.round(haversineM(from.location, to.location) * TRACK_CURVE_FACTOR);
+      const distanceM =
+        source.trackM?.[line.id]?.[i] ?? Math.round(haversineM(from.location, to.location) * TRACK_CURVE_FACTOR);
       segments.push({
         id: segmentKey(line.id, from.id, to.id),
         lineId: line.id,
@@ -87,24 +101,14 @@ export function buildNetworkMap(source: NetworkSource): NetworkMap {
     }
   }
 
-  return { ...source, segments, bounds: boundsOf(source.stations.map((s) => s.location)) };
-}
-
-let cached: NetworkMap | undefined;
-
-/** The Delhi Metro and the Noida Metro's Aqua Line as one network, built once per server process. */
-export function getNetwork(): NetworkMap {
-  cached ??= buildNetworkMap({
-    ...nmrcAqua,
-    network: delhiDmrc.network,
-    lines: [...delhiDmrc.lines, ...nmrcAqua.lines],
-    stations: [...delhiDmrc.stations, ...nmrcAqua.stations],
-  });
-  return cached;
-}
-
-export function getStation(id: string): Station | undefined {
-  return getNetwork().stations.find((s) => s.id === id);
+  return {
+    lines: source.lines.map((line) => ({ ...line, operator: line.operator ?? mainOperator })),
+    stations: source.stations,
+    walks,
+    through: source.through ?? [],
+    segments,
+    bounds: boundsOf(source.stations.map((s) => s.location)),
+  };
 }
 
 export function toStationSummary(station: Station): StationSummary {
