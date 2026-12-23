@@ -109,6 +109,13 @@ Station signage: white ground, a deep blue band, big friendly headlines, and the
 - **Copy** adapts to the city: changes are only mentioned where a trip can need one.
 - **Focus** on the blue band is ringed in `on-band`, since `accent` can't be seen there.
 
+## App icon
+
+A trip: an amber line that bends from one station up to the next, with white rings for the stations, on `band`. It has no other parts, and stays flat: no gradients or shadows.
+
+- `scripts/make-icons.mjs` draws it and writes every file. Change it there, never in the files.
+- Browser tabs (`src/app/icon.svg`, `favicon.ico`) use a heavier, larger cut that reads at 16px. Home screens use `src/app/apple-icon.png` and, through `src/app/manifest.ts`, `public/icons/`.
+
 ## Honesty rules
 
 A time or a fare counts as official only when it is the operator's own, from its live planner or its published tables (`published` in the city's data). Where only the fare is, the fare stands plain and the time is labelled an estimate. A trip with several operators shows one total and says how many tickets it takes, with each price.
