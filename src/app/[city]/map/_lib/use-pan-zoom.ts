@@ -29,6 +29,8 @@ interface PanZoomOptions {
   onTap: (at: Px, pointerType: string) => void;
   /** A mouse moving with nothing pressed, or null once it leaves or a gesture starts. */
   onHover: (at: Px | null) => void;
+  /** The rider took hold of the drawing: dragged, pinched, scrolled or pressed a key. */
+  onGrab: () => void;
 }
 
 /** A press has to travel this far to count as a drag. */
@@ -48,6 +50,7 @@ export function usePanZoom(ref: RefObject<HTMLElement | null>, options: PanZoomO
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const cameraRef = useRef<Camera | null>(null);
   const frameRef = useRef(0);
+  const movingRef = useRef(false);
   const optionsRef = useRef(options);
   useEffect(() => {
     optionsRef.current = options;
@@ -70,7 +73,12 @@ export function usePanZoom(ref: RefObject<HTMLElement | null>, options: PanZoomO
     [ref],
   );
 
-  const stop = useCallback(() => cancelAnimationFrame(frameRef.current), []);
+  const stop = useCallback(() => {
+    movingRef.current = false;
+    cancelAnimationFrame(frameRef.current);
+  }, []);
+  /** Whether the camera is on its way somewhere. */
+  const isMoving = useCallback(() => movingRef.current, []);
 
   const moveTo = useCallback(
     (target: Camera, ms: number) => {
@@ -85,12 +93,16 @@ export function usePanZoom(ref: RefObject<HTMLElement | null>, options: PanZoomO
       const startedAt = performance.now();
       const step = (now: number) => {
         const t = clamp(0, (now - startedAt) / ms, 1);
-        if (t === 1) return show(target);
+        if (t === 1) {
+          movingRef.current = false;
+          return show(target);
+        }
         const e = easeOut(t);
         const k = from.k * (target.k / from.k) ** e;
         show({ k, x: w - (a.x + (b.x - a.x) * e) * k, y: h - (a.y + (b.y - a.y) * e) * k });
         frameRef.current = requestAnimationFrame(step);
       };
+      movingRef.current = true;
       frameRef.current = requestAnimationFrame(step);
     },
     [ref, show, stop],
@@ -186,6 +198,7 @@ export function usePanZoom(ref: RefObject<HTMLElement | null>, options: PanZoomO
       } else {
         dragging = true;
         optionsRef.current.onHover(null);
+        optionsRef.current.onGrab();
       }
       trail = [];
     };
@@ -212,6 +225,7 @@ export function usePanZoom(ref: RefObject<HTMLElement | null>, options: PanZoomO
         dragging = true;
         box.setPointerCapture(e.pointerId);
         optionsRef.current.onHover(null);
+        optionsRef.current.onGrab();
       }
       down.set(e.pointerId, p);
       trail = [...trail.filter((q) => e.timeStamp - q.t < 80), { ...p, t: e.timeStamp }];
@@ -249,6 +263,7 @@ export function usePanZoom(ref: RefObject<HTMLElement | null>, options: PanZoomO
       if (!c) return;
       stop();
       optionsRef.current.onHover(null);
+      optionsRef.current.onGrab();
       const delta = clamp(-120, e.deltaMode === 1 ? e.deltaY * 20 : e.deltaY, 120);
       // A trackpad pinch arrives as a wheel with ctrl held, in much smaller steps.
       const next = zoomed(c, Math.exp(-delta * (e.ctrlKey ? 0.01 : 0.0025)), at(e));
@@ -264,6 +279,7 @@ export function usePanZoom(ref: RefObject<HTMLElement | null>, options: PanZoomO
       else if (e.key === "+" || e.key === "=") zoomBy(1.4, 0);
       else if (e.key === "-") zoomBy(1 / 1.4, 0);
       else return;
+      optionsRef.current.onGrab();
       e.preventDefault();
     };
     const onLeave = () => optionsRef.current.onHover(null);
@@ -287,5 +303,5 @@ export function usePanZoom(ref: RefObject<HTMLElement | null>, options: PanZoomO
     };
   }, [ref, moveTo, show, stop, strayed, zoomBy, zoomed]);
 
-  return useMemo(() => ({ camera, size, frame, zoomBy }), [camera, size, frame, zoomBy]);
+  return useMemo(() => ({ camera, size, frame, zoomBy, isMoving }), [camera, size, frame, zoomBy, isMoving]);
 }

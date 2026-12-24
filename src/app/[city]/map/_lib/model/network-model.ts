@@ -1,6 +1,6 @@
 // What the 3D model holds and how it moves: every line, station mark, train and public place.
 // The renderer draws this state and the names on top follow it, so the two never disagree.
-import type { Pt, Schematic, SchematicLeg, SchematicStation } from "@/lib/metro/schematic";
+import { pointAlong, type Pt, type Schematic, type SchematicLeg, type SchematicStation } from "@/lib/metro/schematic";
 
 import { crossingOrder } from "./crossing-order";
 import { TRACK_THICKNESS, TRACK_WIDTH } from "./mesh";
@@ -77,6 +77,12 @@ const REVEAL_S = 0.9;
 const TRAIN_SPEED = 5;
 const TRAIN_MAX_S = 4.4;
 
+/** Where a rider's own train is: on a leg of the trip, some way along it. */
+export interface OwnTrain {
+  leg: number;
+  distance: number;
+}
+
 /** A hex colour as the renderer mixes them: linear light, 0 to 1. The CSS build shortens some to `#fff`. */
 export function linear(color: string, fallback: Rgb = [0.5, 0.5, 0.5]): Rgb {
   const short = color.trim().replace(/^#(.)(.)(.)$/, "#$1$1$2$2$3$3");
@@ -101,6 +107,8 @@ export class NetworkModel {
   #placesOn = true;
   #scene: Scene = { trip: null, focusId: null, strong: new Set() };
   #tripSince = Infinity;
+  /** On a trip under way, the one train is the rider's. */
+  #own: { leg: number; along: Eased } | null = null;
   #posts: { station: SchematicStation; lines: number[]; fade: Eased; ring: Eased }[];
   #postOf = new Map<string, number>();
 
@@ -221,6 +229,25 @@ export class NetworkModel {
     this.#tripSince = this.legs.length === 0 ? Infinity : parked ? 1e6 : 0;
   }
 
+  /** Puts the trip's train where the rider is, or with null sends it along the trip as a show again. */
+  ride(own: OwnTrain | null) {
+    // In small steps rather than all the time, so the model can rest in between.
+    const distance = own ? Math.round(own.distance * 20) / 20 : 0;
+    if (!own) this.#own = null;
+    else if (this.#own?.leg === own.leg) this.#own.along.to(distance);
+    else this.#own = { leg: own.leg, along: new Eased(distance) };
+    // The legs behind the rider step back.
+    this.legs.forEach((leg, i) => leg.fade.to(own && i < own.leg ? 1 : 0));
+  }
+
+  /** The middle of the rider's own train. */
+  get ownSpot(): Vec3 | null {
+    const [leg, strip] = [this.trip?.legs[this.#own?.leg ?? -1], this.legs[this.#own?.leg ?? -1]];
+    if (!this.#own || !leg || !strip) return null;
+    const [x, z] = pointAlong(leg.points, this.#own.along.value);
+    return [x, this.heightOf(strip) + (TRACK_THICKNESS / 2) * this.girth, z];
+  }
+
   /** Advances everything, and says what is still moving. */
   step(seconds: number): { shape: boolean; train: boolean } {
     let shape = false;
@@ -242,7 +269,7 @@ export class NetworkModel {
     const before = this.#tripSince;
     const total = this.#tripLength;
     const drawing = before < REVEAL_S;
-    const riding = before < REVEAL_S + this.#rideSeconds;
+    const riding = this.#own ? this.#own.along.step(seconds, 0.35) : before < REVEAL_S + this.#rideSeconds;
     if (drawing || riding) this.#tripSince += seconds;
     // Only a fresh trip draws itself; sending the train again leaves the track in place.
     const drawn = total * Math.min(1, this.#tripSince / REVEAL_S) ** 0.8;
@@ -313,11 +340,17 @@ export class NetworkModel {
   writeCars(out: Float32Array, carLength: number): number {
     const trip = this.trip;
     if (!trip || this.#tripSince === Infinity) return 0;
+    if (this.#own) {
+      const leg = trip.legs[this.#own.leg];
+      if (!leg || leg.lineId === null) return 0;
+      // The rider sits in the middle of the train, which stays on the track at either end.
+      const half = ((carLength + 0.07) * Math.min(1.1, this.girth) * (CARS - 1)) / 2;
+      return this.#writeTrain(out, carLength, this.#own.leg, Math.min(leg.length, this.#own.along.value + half), 1);
+    }
     const progress = Math.min(1, Math.max(0, (this.#tripSince - REVEAL_S * 0.6) / this.#rideSeconds));
     let travelled = progress * this.#tripLength;
-    const g = Math.min(1.1, this.girth);
     for (let i = 0; i < this.legs.length; i++) {
-      const [leg, strip] = [trip.legs[i]!, this.legs[i]!];
+      const leg = trip.legs[i]!;
       const last = !trip.legs.slice(i + 1).some((l) => l.lineId !== null);
       if (travelled > leg.length && !last) {
         travelled -= leg.length;
@@ -327,37 +360,31 @@ export class NetworkModel {
       const t = Math.min(1, travelled / leg.length);
       // Ease out of the first station and into the last one.
       const head = leg.length * (t * t * (3 - 2 * t));
-      const spacing = (carLength + 0.07) * g;
-      const size = Math.min(1, t * 9, last ? 1 : (1 - t) * 9);
-      const y = this.heightOf(strip) + (TRACK_THICKNESS / 2) * this.girth + 0.2 * g;
-      let count = 0;
-      for (let c = 0; c < CARS; c++) {
-        const s = head - spacing * c;
-        if (s < -spacing * 0.5 || size <= 0.01) continue;
-        const [front, back] = [pointAt(leg.points, s + carLength * g * 0.35), pointAt(leg.points, s - carLength * g * 0.35)];
-        const length = Math.hypot(front[0] - back[0], front[1] - back[1]) || 1;
-        const [dx, dz] = [(front[0] - back[0]) / length, (front[1] - back[1]) / length];
-        out.set(
-          [(front[0] + back[0]) / 2, y, (front[1] + back[1]) / 2, size * g, dx || 1e-4, dz, 0, 0, ...strip.color, 0],
-          count++ * CAR_FLOATS,
-        );
-      }
-      return count;
+      return this.#writeTrain(out, carLength, i, head, Math.min(1, t * 9, last ? 1 : (1 - t) * 9));
     }
     return 0;
   }
-}
 
-/** The point some way along a path, held at its ends. */
-function pointAt(points: Pt[], distance: number): Pt {
-  let left = Math.max(0, distance);
-  for (let i = 1; i < points.length; i++) {
-    const [a, b] = [points[i - 1]!, points[i]!];
-    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (left <= length && length > 0) return [a[0] + ((b[0] - a[0]) * left) / length, a[1] + ((b[1] - a[1]) * left) / length];
-    left -= length;
+  /** One train with its front `head` along a leg. Says how many of its cars are on the track. */
+  #writeTrain(out: Float32Array, carLength: number, i: number, head: number, size: number): number {
+    const [leg, strip] = [this.trip!.legs[i]!, this.legs[i]!];
+    const g = Math.min(1.1, this.girth);
+    const spacing = (carLength + 0.07) * g;
+    const y = this.heightOf(strip) + (TRACK_THICKNESS / 2) * this.girth + 0.2 * g;
+    let count = 0;
+    for (let c = 0; c < CARS; c++) {
+      const s = head - spacing * c;
+      if (s < -spacing * 0.5 || size <= 0.01) continue;
+      const [front, back] = [pointAlong(leg.points, s + carLength * g * 0.35), pointAlong(leg.points, s - carLength * g * 0.35)];
+      const length = Math.hypot(front[0] - back[0], front[1] - back[1]) || 1;
+      const [dx, dz] = [(front[0] - back[0]) / length, (front[1] - back[1]) / length];
+      out.set(
+        [(front[0] + back[0]) / 2, y, (front[1] + back[1]) / 2, size * g, dx || 1e-4, dz, 0, 0, ...strip.color, 0],
+        count++ * CAR_FLOATS,
+      );
+    }
+    return count;
   }
-  return points.at(-1)!;
 }
 
 export interface Projected {

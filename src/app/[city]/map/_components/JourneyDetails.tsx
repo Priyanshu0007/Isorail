@@ -212,7 +212,7 @@ function RailTrack({ color, className }: { color: string; className: string }) {
 }
 
 /** A walk's stretch of the rail. It reaches into the cells around it, so its dots run evenly from ring to ring. */
-function WalkRail() {
+export function WalkRail() {
   return (
     <div aria-hidden="true" className="relative">
       <span className="absolute -inset-y-2.5 left-1/2 -translate-x-1/2 border-l-4 border-dotted border-ink-3" />

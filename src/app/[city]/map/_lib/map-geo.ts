@@ -1,12 +1,19 @@
 // Turns API data into the GeoJSON the map draws.
 import type { Feature, FeatureCollection } from "geojson";
 
+import { shortName } from "@/lib/format";
 import { journeyParts, journeyStations } from "@/lib/metro/journey-parts";
 import type { Journey, LatLng, Line, NetworkResponse, Station, WalkLink } from "@/lib/metro/types";
 
 import { buildTracks, partialPaths, type Coord, type Tracks } from "./track";
 
 export const emptyFC = (): FeatureCollection => ({ type: "FeatureCollection", features: [] });
+export const linesFC = (paths: Coord[][]): FeatureCollection => ({
+  type: "FeatureCollection",
+  features: paths
+    .filter((p) => p.length > 1)
+    .map((coordinates) => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates } })),
+});
 export const toLngLat = (p: LatLng): Coord => [p.lng, p.lat];
 
 /** Wrapped ids, so a map expression can test membership with a substring search. */
@@ -20,12 +27,6 @@ export interface NetworkGeo {
   /** One point per line for its badge, where the line has most room. */
   badges: FeatureCollection;
 }
-
-/**
- * Drops long asides to save map space: "Madhuban Chowk (earlier Pitampura)" → "Madhuban Chowk".
- * Short ones stay ("Airport (T - 3)"), and panels and tooltips keep the full name.
- */
-const mapName = (name: string) => name.replace(/ \([^)]{7,}\)$/, "");
 
 export function networkGeo(network: NetworkResponse): NetworkGeo {
   const stationsById = new Map(network.stations.map((s) => [s.id, s]));
@@ -71,7 +72,7 @@ export function networkGeo(network: NetworkResponse): NetworkGeo {
           type: "Feature",
           properties: {
             id: s.id,
-            name: mapName(s.name),
+            name: shortName(s.name),
             color: linesById.get(lineIds[0]!)?.color ?? "#888888",
             interchange,
             lines: lineIds.map(lineToken).join(""),
@@ -144,7 +145,7 @@ export function routeGeo(network: NetworkResponse, tracks: Tracks, journey: Jour
         type: "Feature",
         properties: {
           id,
-          name: mapName(station.name),
+          name: shortName(station.name),
           role: isEnd ? "end" : changeIds.has(id) ? "change" : "stop",
           color: (leg.kind === "ride" && linesById.get(leg.lineId)?.color) || "#888888",
         },

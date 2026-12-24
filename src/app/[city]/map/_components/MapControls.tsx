@@ -1,37 +1,52 @@
 "use client";
 
-import { LocateFixed, Maximize, Minus, Plus } from "lucide-react";
+import { LocateFixed, Maximize, Minus, Navigation, Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import type { Guide } from "@/app/[city]/map/_lib/nav/guide";
 import { cx } from "@/lib/cx";
 
 interface MapControlsProps {
   onZoom: (step: 1 | -1) => void;
   onShowAll: () => void;
   onLocate: () => Promise<void>;
+  /** On a trip under way, the first two buttons are for the rider and their trip. */
+  guide: Guide | null;
   /** Buttons only one view has, shown above the rest. */
   children?: ReactNode;
 }
 
 /** Map buttons, bottom right; on phones they ride above the sheet and pinch replaces zoom. */
-export function MapControls({ onZoom, onShowAll, onLocate, children }: MapControlsProps) {
+export function MapControls({ onZoom, onShowAll, onLocate, guide, children }: MapControlsProps) {
   const [locating, setLocating] = useState(false);
   return (
     <div className="absolute right-3 bottom-[calc(var(--sheet-h,0px)+2.75rem)] flex flex-col gap-2 md:bottom-11">
       {children && <Group>{children}</Group>}
       <Group>
+        {guide ? (
+          <ControlButton label="Follow me on the map" pressed={guide.following} onClick={() => guide.onFollow(true)}>
+            <Navigation className={cx("size-5", guide.following && "fill-current")} />
+          </ControlButton>
+        ) : (
+          <ControlButton
+            label="Find the station nearest to me"
+            busy={locating}
+            onClick={async () => {
+              setLocating(true);
+              await onLocate();
+              setLocating(false);
+            }}
+          >
+            <LocateFixed className={cx("size-5", locating && "animate-pulse text-accent")} />
+          </ControlButton>
+        )}
         <ControlButton
-          label="Find the station nearest to me"
-          busy={locating}
-          onClick={async () => {
-            setLocating(true);
-            await onLocate();
-            setLocating(false);
+          label={guide ? "Show the whole trip" : "Show the whole network"}
+          onClick={() => {
+            guide?.onFollow(false);
+            onShowAll();
           }}
         >
-          <LocateFixed className={cx("size-5", locating && "animate-pulse text-accent")} />
-        </ControlButton>
-        <ControlButton label="Show the whole network" onClick={onShowAll}>
           <Maximize className="size-[1.125rem]" />
         </ControlButton>
       </Group>

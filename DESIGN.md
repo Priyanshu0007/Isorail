@@ -80,12 +80,24 @@ The diagram as a model on a table, drawn with TypeGPU (`ModelMap`, engine in `sr
 - A trip draws itself, then a train runs along it once, within 5 s. "Run the train again" repeats it.
 - Names, badges and markers are HTML and SVG over the canvas, placed by the same code as the diagram's. It draws only when something changes, at no more than 2 device pixels per pixel.
 
+## Navigation
+
+One question at a time, readable at arm's length on a moving train: what do I do next, and when do I get there?
+
+- **NavCard** takes the SearchCard's place and is painted like a station sign, in the colour of the line it is about, with `inkOn` text and the line's code. It is `ink` when it isn't about a train: on foot, off the route, arrived. It holds one instruction at 24px, one line of detail, and at most one main button. On a train it adds a strip of the stops up to the rider's own, and the next one.
+- **NavFigures** heads the sheet: arrival and time left at 26px, then stops, changes and fare, then a line saying what the times go by. "End" is beside them, and its notice has an "Undo".
+- **NavStops** lists every stop with its time on the lines' rail. While the rider's location doesn't say which one they are at, each is a button for "I'm at this stop".
+- **LocationAsk** is a sheet, never a modal: why, "Allow location", and a way on without it. The same sheet says what to do when location is blocked, missing or far from this metro.
+- **RiderMarker** is an `accent` disc with a train or footprints. A halo means it is the rider's own location, which on the street map can be beside the drawn line; without one it follows the timetable. In the 3D view it stands on a point above the rider's train.
+- All three maps follow the rider, with the track behind them faded. Moving the map lets go; "Follow me on the map" takes hold again, and "Show the whole trip" steps back. The 3D camera rides behind the train.
+- Station and line taps are off on the maps until the trip ends.
+
 ## Components
 
 - **CitySwitcher**: the city's name with a chevron, which opens a list of the cities: an icon of a landmark the city is known by, the name, and how many lines and stations. They go by name, in two columns from 640px and one on phones, where the list opens on the current city. Icons are outlines in `ink` with one stroke width, on a shared ground line; a new one must be told apart from the rest at 32px. The current one is on `accent-soft` with a tick. Escape, a click outside or moving focus away closes it. On phones the list spans the bar the button is in. In the planner it ends with a link to the city's home page.
-- **SearchCard**: the brand (hidden on phones when the route preference needs the room), the CitySwitcher, a Fastest / Fewest changes segmented control where trips can need a change, two station comboboxes joined by a dot–dotted line–pin glyph column, and a swap button.
+- **SearchCard**: the brand (hidden on phones when the route preference needs the room), the CitySwitcher, a Fastest / Fewest changes segmented control where trips can need a change, two station comboboxes joined by a dot–dotted line–pin glyph column, and a swap button. Until there is a starting station it ends with "Navigate from my location".
 - **StationField**: an ARIA combobox. `look="box"` is the planner's filled field; `look="line"` is the landing page's underlined one. It ranks matches on name prefix, then word prefix, then substring, and accepts station codes. The starting field offers "Nearest station to me" first.
-- **Trip details sheet**: a bottom sheet on phones, collapsed to its summary with a "Show steps" control, and absent until a station, line or trip is picked so the map has the whole screen; a left column under the search card on desktop.
+- **Trip details sheet**: a bottom sheet on phones, collapsed to its summary with "Start navigation" and a "Show steps" control, and absent until a station, line or trip is picked so the map has the whole screen; a left column under the search card on desktop.
 - **JourneySteps**: a vertical rail in each leg's line colour, with `ink`-ringed nodes at the start, each change and the destination. Intermediate stops expand per leg.
 - **MapControls**: bottom right. Nearest station and whole network everywhere; zoom buttons on desktop only. The 3D view adds turn, "Places nearby" and, on a trip, the train.
 - **MapTooltip**: a station's name and line badges, or a line's badge, name and station count.
@@ -108,6 +120,13 @@ Station signage: white ground, a deep blue band, big friendly headlines, and the
 - **LineStrips**: every line as a strip with one dot per station, opening it on the map. A single line takes the full width.
 - **Copy** adapts to the city: changes are only mentioned where a trip can need one.
 - **Focus** on the blue band is ringed in `on-band`, since `accent` can't be seen there.
+
+## App icon
+
+A trip: an amber line that bends from one station up to the next, with white rings for the stations, on `band`. It has no other parts, and stays flat: no gradients or shadows.
+
+- `scripts/make-icons.mjs` draws it and writes every file. Change it there, never in the files.
+- Browser tabs (`src/app/icon.svg`, `favicon.ico`) use a heavier, larger cut that reads at 16px. Home screens use `src/app/apple-icon.png` and, through `src/app/manifest.ts`, `public/icons/`.
 
 ## Honesty rules
 

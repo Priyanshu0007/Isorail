@@ -13,6 +13,8 @@ interface OrbitControls {
   onTurn: () => void;
   /** The rider zoomed around a point of the view. */
   onZoom: (at: Px) => void;
+  /** The rider took hold of the model: dragged, pinched, scrolled or pressed a key. */
+  onGrab: () => void;
 }
 
 /** A press has to travel this far to count as a drag. */
@@ -69,6 +71,7 @@ export function useOrbitControls(ref: RefObject<HTMLElement | null>, camera: Orb
       } else {
         dragging = true;
         latest.current.onHover(null);
+        latest.current.onGrab();
       }
     };
 
@@ -95,6 +98,7 @@ export function useOrbitControls(ref: RefObject<HTMLElement | null>, camera: Orb
         dragging = true;
         box.setPointerCapture(e.pointerId);
         latest.current.onHover(null);
+        latest.current.onGrab();
         if (turning) latest.current.onTurn();
       }
       down.set(e.pointerId, p);
@@ -139,6 +143,7 @@ export function useOrbitControls(ref: RefObject<HTMLElement | null>, camera: Orb
       e.preventDefault();
       camera.stop();
       latest.current.onHover(null);
+      latest.current.onGrab();
       const delta = Math.min(120, Math.max(-120, e.deltaMode === 1 ? e.deltaY * 20 : e.deltaY));
       // A trackpad pinch arrives as a wheel with ctrl held, in much smaller steps.
       camera.set(camera.within(camera.zoomed(camera.pose, Math.exp(-delta * (e.ctrlKey ? 0.01 : 0.0025)), at(e))));
@@ -160,6 +165,7 @@ export function useOrbitControls(ref: RefObject<HTMLElement | null>, camera: Orb
         camera.set(camera.zoomed(camera.pose, e.key === "-" ? 1 / 1.4 : 1.4, { x: cx, y: cy }));
         latest.current.onZoom({ x: cx, y: cy });
       } else return;
+      latest.current.onGrab();
       e.preventDefault();
     };
     const onLeave = () => latest.current.onHover(null);

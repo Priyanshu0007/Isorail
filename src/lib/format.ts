@@ -55,3 +55,14 @@ export function linesOf<L extends { id: string; code: string }>(
   }
   return [...byCode.values()];
 }
+
+const clock = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", hour12: true });
+
+/** "6:42 pm", where the reader is. */
+export const formatClock = (at: number): string => clock.format(at);
+
+/**
+ * Drops long asides, for maps and signs: "Madhuban Chowk (earlier Pitampura)" → "Madhuban Chowk".
+ * Short ones stay ("Airport (T - 3)"), and lists and tooltips keep the full name.
+ */
+export const shortName = (name: string): string => name.replace(/ \([^)]{7,}\)$/, "");

@@ -19,6 +19,7 @@ A journey planner for Indian metros, one city at a time: pick a starting station
 - `/` opens the city chosen last, or Delhi on a first visit.
 - `/{city}` is a city's landing page. It says what Isorail is, lets a visitor plan a trip on a line diagram, and links to the map.
 - `/{city}/map` is the journey planner, on the city map, on a line diagram (`view=diagram`) or on a 3D model of that diagram (`view=3d`, only in browsers with WebGPU). Its address also holds the trip (`from`, `to`, `mode`) or an open line (`line`), so any view can be shared. Links from when Isorail only covered Delhi (`/?from=…&to=…` and `/map`) redirect to Delhi's.
+- Navigation is a mode of the planner, not a page of its own. "Navigate from my location" fills in the nearest station, and "Start navigation" on a planned trip follows the rider along it in any of the three views.
 - The name of the city, in the landing page's header and the planner's search card, opens the list of cities, by name, each with a landmark for an icon.
 
 ## Positioning
@@ -48,6 +49,13 @@ Map-first, like Google Maps: the network is drawn on the real city map (a line d
 - Route modes: fastest, and fewest interchanges. The choice is hidden where no trip needs a change.
 - DMRC's backend (`backend.delhimetrorail.com`) is undocumented and behind Cloudflare, which often blocks server requests. When it answers, fare, time and platform are official. When it does not, time comes from the bundled network and fare from DMRC's distance fare slabs, and both are labelled "estimated".
 - Public places (each city's `places.ts`, `GET /api/{city}/places`) show in the 3D view, with coordinates from Wikipedia and OpenStreetMap. Distances to stations are straight lines, not walks.
+- Navigation: the app explains why it wants the location before the browser asks, and works without it.
+  - The nearest station and the rider's place on the trip are worked out on the device. The location is never sent to Isorail's server.
+  - The rider's location decides where they are on the trip. While there is one, nothing moves unless they do: not at a station, in a held train or at home.
+  - Boarding is noticed: the location moves off along the trip's own track, faster than on foot. That also holds for a rider who got on at another station than planned, once they have come 1.5 km. "I'm on the train" is there for when it isn't.
+  - Metros run underground, where there is no location, and no operator publishes where its trains are. So once the signal is gone (25 s without a location) the trip carries on by the planned times from where the rider was last seen, and a tap on a stop puts it right. The location takes over again as soon as it is back. The same goes for a rider who doesn't share it, or whose location is only known to 300 m or worse. The screen says which one it is going by.
+  - Times at stops between two changes are shared out by distance, since only whole rides have a known time.
+  - A trip under way survives a reload (for 4 hours, in that tab). There are no notifications: the phone buzzes before a change and the last stop only while the page is open, and the screen is kept awake for that.
 - Live line status exists only in Delhi, while DMRC answers, and never covers the Aqua Line.
 
 ## Brand Commitments
