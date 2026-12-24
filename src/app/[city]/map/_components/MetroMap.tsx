@@ -13,8 +13,8 @@ import type {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { isSmall } from "@/app/[city]/map/_lib/diagram";
-import { emptyFC, lngLatBounds, networkGeo, routeGeo, runsNorthSouth, toLngLat } from "@/app/[city]/map/_lib/map-geo";
+import { freeInsets, isSmall } from "@/app/[city]/map/_lib/diagram";
+import { emptyFC, linesFC, lngLatBounds, networkGeo, routeGeo, runsNorthSouth, toLngLat } from "@/app/[city]/map/_lib/map-geo";
 import {
   addMetroLayers,
   blankStyle,
@@ -24,10 +24,13 @@ import {
   ROUTE_STOP,
   STATION_HIT,
 } from "@/app/[city]/map/_lib/map-layers";
+import type { Guide } from "@/app/[city]/map/_lib/nav/guide";
+import { haversineM } from "@/lib/metro/geo";
 import type { Bounds, City, Journey, LatLng, NetworkResponse } from "@/lib/metro/types";
 
 import { MapControls } from "./MapControls";
 import { MapTooltip, type MapTarget } from "./MapTooltip";
+import { RiderMarker } from "./RiderMarker";
 
 /** Where the rider is and the station closest to them. */
 export interface Located {
@@ -46,8 +49,10 @@ interface MetroMapProps {
   /** A line or station hovered in the panel, lit up on the map too. */
   highlight: MapTarget | null;
   located: Located | null;
+  guide: Guide | null;
   /** Space the floating panels cover, so the camera frames what is left. */
-  getPadding: () => PaddingOptions;
+  /** What the panels cover. The rider's own marker needs less room around it than a trip. */
+  getPadding: (around?: "rider") => PaddingOptions;
   onStationClick: (stationId: string) => void;
   onLineClick: (lineId: string) => void;
   onBackgroundClick: () => void;
@@ -55,6 +60,9 @@ interface MetroMapProps {
   /** Called once there is something to see. */
   onDrawn: () => void;
 }
+
+/** A rider this close to the first station fits on the map with it. */
+const IN_VIEW_M = 60_000;
 
 const STYLE_URL = {
   light: "https://tiles.openfreemap.org/styles/positron",
@@ -67,6 +75,9 @@ const roamingBounds = (b: Bounds): [[number, number], [number, number]] => [
   [b.maxLng + ROAM.lng, b.maxLat + ROAM.lat],
 ];
 const ROUTE_DRAW_MS = 900;
+/** How close the camera follows a rider, and how far they may drift from the middle before it moves. */
+const FOLLOW_ZOOM = 14;
+const DRIFT_PX = 28;
 
 type Scheme = keyof typeof STYLE_URL;
 
@@ -102,10 +113,14 @@ function targetAt(map: MapLibreMap, point: Point): MapTarget | null {
 
 const sameTarget = (a: MapTarget | null, b: MapTarget | null) => a?.kind === b?.kind && a?.id === b?.id;
 
-function markerElement(kind: "from" | "to" | "user"): HTMLElement {
+type MarkerKind = "from" | "to" | "user" | "rider";
+
+function markerElement(kind: MarkerKind): HTMLElement {
   const el = document.createElement("div");
   el.setAttribute("aria-hidden", "true");
   el.style.pointerEvents = "none";
+  // The rider is drawn by React, like in the other views.
+  if (kind === "rider") return el;
   if (kind === "from") {
     el.innerHTML = `<div style="width:18px;height:18px;border-radius:9999px;background:var(--surface);border:5px solid var(--accent);box-shadow:var(--shadow-float)"></div>`;
   } else if (kind === "to") {
@@ -117,11 +132,11 @@ function markerElement(kind: "from" | "to" | "user"): HTMLElement {
 }
 
 export function MetroMap(props: MetroMapProps) {
-  const { network, journey, fromId, toId, selectedId, focusLineId, highlight, located } = props;
+  const { network, journey, fromId, toId, selectedId, focusLineId, highlight, located, guide } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const libRef = useRef<typeof import("maplibre-gl") | null>(null);
-  const markersRef = useRef<Partial<Record<"from" | "to" | "user", Marker>>>({});
+  const markersRef = useRef<Partial<Record<MarkerKind, Marker>>>({});
   const popupRef = useRef<Popup | null>(null);
   const framedRef = useRef(false);
   const pointerRef = useRef(toLngLat(props.city.center));
@@ -129,6 +144,7 @@ export function MetroMap(props: MetroMapProps) {
   const [styleVersion, setStyleVersion] = useState(0);
   const [hover, setHover] = useState<MapTarget | null>(null);
   const [tooltipEl, setTooltipEl] = useState<HTMLElement | null>(null);
+  const [riderEl, setRiderEl] = useState<HTMLElement | null>(null);
   const scheme = useColorScheme();
   const schemeRef = useRef(scheme);
   const ready = styleVersion > 0;
@@ -172,6 +188,12 @@ export function MetroMap(props: MetroMapProps) {
       created.touchZoomRotate.disableRotation();
       created.keyboard.disableRotation();
       provideImages(created);
+      setRiderEl(markerElement("rider"));
+
+      // The rider moved the map. The camera's own moves have no event behind them.
+      created.on("movestart", (e: { originalEvent?: unknown }) => {
+        if (e.originalEvent) propsRef.current.guide?.onFollow(false);
+      });
 
       created.once("load", () => propsRef.current.onDrawn());
       let styled = false;
@@ -299,6 +321,12 @@ export function MetroMap(props: MetroMapProps) {
     return () => cancelAnimationFrame(frame);
   }, [route, ready, styleVersion]);
 
+  // The track behind the rider.
+  const ridden = guide?.ridden;
+  useEffect(() => {
+    if (ready) mapRef.current?.getSource<GeoJSONSource>("route-ridden")?.setData(ridden ? linesFC(ridden) : emptyFC());
+  }, [ridden, ready, styleVersion]);
+
   // --- Camera ------------------------------------------------------------------
 
   const frame = (points: LatLng[], maxZoom: number, duration = 700) => {
@@ -312,9 +340,35 @@ export function MetroMap(props: MetroMapProps) {
   const showAll = (duration?: number) => {
     if (network) frame(network.stations.map((s) => s.location), 13.5, duration);
   };
-  const cameraRef = useRef({ frame, showAll });
+  const showTrip = (duration?: number) => {
+    // A walk alone is short: closer in, its two names have room.
+    if (route) frame(route.points, journey?.legs.length === 0 ? 16 : 14, duration);
+  };
+  /** Keeps the rider in the middle of what the panels leave free. `arriving` when it starts to. */
+  const follow = (arriving: boolean) => {
+    const map = mapRef.current;
+    if (!map || !guide) return;
+    const start = network?.stations.find((s) => s.id === journey?.fromStationId);
+    if (guide.approaching && start) {
+      if (!arriving) return;
+      // On the way to the station, both have to be in view. From another city that would hide the trip.
+      return haversineM(guide.location, start.location) < IN_VIEW_M ? frame([guide.location, start.location], 15.5) : showTrip();
+    }
+    const padding = freeInsets(props.getPadding("rider"), { left: 24, right: 24 });
+    const { clientWidth, clientHeight } = map.getContainer();
+    const at = map.project(toLngLat(guide.location));
+    const [x, y] = [(padding.left + clientWidth - padding.right) / 2, (padding.top + clientHeight - padding.bottom) / 2];
+    if (!arriving && (map.isMoving() || Math.hypot(at.x - x, at.y - y) < DRIFT_PX)) return;
+    map.easeTo({
+      center: toLngLat(guide.location),
+      padding,
+      zoom: arriving ? FOLLOW_ZOOM : map.getZoom(),
+      duration: arriving ? 900 : 700,
+    });
+  };
+  const cameraRef = useRef({ frame, showAll, showTrip, follow });
   useEffect(() => {
-    cameraRef.current = { frame, showAll };
+    cameraRef.current = { frame, showAll, showTrip, follow };
   });
 
   // Open on the whole network. Where a phone is too narrow for that to be legible, it opens on the city's centre.
@@ -331,9 +385,24 @@ export function MetroMap(props: MetroMapProps) {
   }, [network, ready]);
 
   useEffect(() => {
-    // A walk alone is short: closer in, its two names have room.
-    if (route && ready) cameraRef.current.frame(route.points, journey?.legs.length === 0 ? 16 : 14);
-  }, [route, ready, journey]);
+    if (route && ready) cameraRef.current.showTrip();
+  }, [route, ready]);
+
+  const following = guide?.following ?? false;
+  const approaching = guide?.approaching ?? false;
+  useEffect(() => {
+    if (following && ready) cameraRef.current.follow(true);
+  }, [following, approaching, ready]);
+  useEffect(() => {
+    if (following && ready) cameraRef.current.follow(false);
+  }, [guide, following, ready]);
+  // Back to planning, the whole trip comes back into view.
+  const underWay = guide !== null;
+  const wasUnderWay = useRef(false);
+  useEffect(() => {
+    if (wasUnderWay.current && !underWay && ready) cameraRef.current.showTrip();
+    wasUnderWay.current = underWay;
+  }, [underWay, ready]);
 
   useEffect(() => {
     if (ready && focusPoints.length > 0) cameraRef.current.frame(focusPoints, 13);
@@ -396,7 +465,7 @@ export function MetroMap(props: MetroMapProps) {
     const map = mapRef.current;
     const lib = libRef.current;
     if (!map || !lib || !network || !ready) return;
-    const place = (kind: "from" | "to" | "user", at: LatLng | undefined) => {
+    const place = (kind: MarkerKind, at: LatLng | undefined) => {
       const current = markersRef.current[kind];
       if (!at) {
         current?.remove();
@@ -405,7 +474,7 @@ export function MetroMap(props: MetroMapProps) {
         current.setLngLat(toLngLat(at));
       } else {
         markersRef.current[kind] = new lib.Marker({
-          element: markerElement(kind),
+          element: kind === "rider" ? riderEl! : markerElement(kind),
           anchor: kind === "to" ? "bottom" : "center",
         })
           .setLngLat(toLngLat(at))
@@ -416,7 +485,8 @@ export function MetroMap(props: MetroMapProps) {
     place("user", located?.user);
     place("from", locationOf(fromId));
     place("to", locationOf(toId));
-  }, [fromId, toId, located, network, ready]);
+    place("rider", riderEl ? guide?.location : undefined);
+  }, [fromId, toId, located, guide, riderEl, network, ready]);
 
   // MapLibre gives its container `position: relative`, so it fills a positioned wrapper.
   return (
@@ -424,9 +494,11 @@ export function MetroMap(props: MetroMapProps) {
       <div ref={containerRef} className="size-full" />
       <MapControls
         onZoom={(step) => mapRef.current?.zoomTo(mapRef.current.getZoom() + step, { duration: 250 })}
-        onShowAll={() => showAll()}
+        onShowAll={() => (guide ? showTrip() : showAll())}
         onLocate={props.onLocate}
+        guide={guide}
       />
+      {riderEl && guide && createPortal(<RiderMarker onFoot={guide.onFoot} sure={guide.sure} />, riderEl)}
       {tooltipEl && lit && network && createPortal(<MapTooltip target={lit} network={network} />, tooltipEl)}
     </div>
   );

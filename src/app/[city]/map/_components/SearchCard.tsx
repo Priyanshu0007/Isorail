@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpDown } from "lucide-react";
+import { ArrowUpDown, Navigation } from "lucide-react";
 import Link from "next/link";
 import type { RefObject } from "react";
 
@@ -26,6 +26,9 @@ interface SearchCardProps {
   onSwap: () => void;
   onModeChange: (mode: RouteMode) => void;
   onLocate: () => Promise<void>;
+  /** Starts a trip from wherever the rider is. */
+  onNavigate: () => void;
+  fromInputRef: RefObject<HTMLInputElement | null>;
   toInputRef: RefObject<HTMLInputElement | null>;
   cardRef: RefObject<HTMLDivElement | null>;
 }
@@ -50,6 +53,8 @@ export function SearchCard({
   onSwap,
   onModeChange,
   onLocate,
+  onNavigate,
+  fromInputRef,
   toInputRef,
   cardRef,
 }: SearchCardProps) {
@@ -111,6 +116,7 @@ export function SearchCard({
             linesById={linesById}
             onChange={onFromChange}
             onLocate={onLocate}
+            inputRef={fromInputRef}
             loading={loading}
           />
           <StationField
@@ -135,6 +141,19 @@ export function SearchCard({
           <ArrowUpDown className="size-5" strokeWidth={2} />
         </button>
       </div>
+
+      {/* Once there is a start, the way into navigation is on the planned trip. */}
+      {!fromId && (
+        <button
+          type="button"
+          onClick={onNavigate}
+          disabled={loading}
+          className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-full bg-accent px-5 text-[15px] font-semibold text-accent-ink transition-[opacity,scale] duration-150 ease-out hover:opacity-90 active:scale-[0.97] disabled:opacity-50 disabled:active:scale-100"
+        >
+          <Navigation aria-hidden="true" className="size-4.5 fill-current" />
+          Navigate from my location
+        </button>
+      )}
     </div>
   );
 }

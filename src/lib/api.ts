@@ -2,7 +2,6 @@
 import type {
   ApiError,
   Journey,
-  NearbyStation,
   NetworkResponse,
   NetworkStatus,
   PlacesResponse,
@@ -43,10 +42,5 @@ export const api = {
   journey: async (city: string, from: string, to: string, mode: RouteMode, signal?: AbortSignal) => {
     const params = new URLSearchParams({ from, to, mode });
     return (await getJson<{ journey: Journey }>(`/api/${city}/journey?${params}`, signal)).journey;
-  },
-
-  nearby: async (city: string, lat: number, lng: number, limit = 1) => {
-    const params = new URLSearchParams({ lat: String(lat), lng: String(lng), limit: String(limit) });
-    return (await getJson<{ stations: NearbyStation[] }>(`/api/${city}/stations/nearby?${params}`)).stations;
   },
 };

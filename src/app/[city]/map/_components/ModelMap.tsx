@@ -23,7 +23,7 @@ import { reportNoWebGpu } from "@/app/[city]/map/_lib/use-webgpu";
 import { LineBadge } from "@/components/LineBadge";
 import { api } from "@/lib/api";
 import { cx } from "@/lib/cx";
-import { buildSchematic, schematicLegs, type Pt } from "@/lib/metro/schematic";
+import { buildSchematic, pointAlong, schematicLegs, type Pt } from "@/lib/metro/schematic";
 import type { Label } from "@/lib/metro/schematic-labels";
 import { useTextMeasurer } from "@/lib/text-measurer";
 
@@ -31,10 +31,13 @@ import { sameTarget, type DiagramMapProps } from "./DiagramMap";
 import { ControlButton, MapControls } from "./MapControls";
 import { EndMarker, StartMarker } from "./MapMarkers";
 import { MapTooltip, type MapTarget } from "./MapTooltip";
+import { RiderMarker } from "./RiderMarker";
 
 /** How the camera looks at the model once it is open, and as it opens. */
 const LEANING = { yaw: -18, pitch: 50 };
 const FLAT = { yaw: 0, pitch: 89 };
+/** Following a rider, it looks along the track ahead of them from behind the train. */
+const FOLLOW = { pitch: 42, k: 40, aheadUnits: 4, driftUnits: 0.5, turnDeg: 12 };
 /** Phones have pixels to spare; past this, more of them only cost battery. */
 const MAX_DPR = 2;
 const SETTLED_MS = 110;
@@ -107,7 +110,7 @@ export function ModelMap(props: DiagramMapProps) {
 }
 
 function Model({ root, ...props }: DiagramMapProps & { root: TgpuRoot }) {
-  const { network, journey, fromId, toId, selectedId, focusLineId, highlight, located } = props;
+  const { network, journey, fromId, toId, selectedId, focusLineId, highlight, located, guide } = props;
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const namesRef = useRef<SVGGElement>(null);
@@ -118,6 +121,7 @@ function Model({ root, ...props }: DiagramMapProps & { root: TgpuRoot }) {
   const endRef = useRef<SVGGElement>(null);
   const ringRef = useRef<SVGGElement>(null);
   const placesRef = useRef<SVGGElement>(null);
+  const riderRef = useRef<HTMLDivElement>(null);
   const measure = useTextMeasurer(boxRef, boxRef);
 
   const schematic = useMemo(() => buildSchematic(network), [network]);
@@ -254,6 +258,8 @@ function Model({ root, ...props }: DiagramMapProps & { root: TgpuRoot }) {
     move(startRef.current, station(fromId));
     move(endRef.current, station(toId));
     move(ringRef.current, station(ringRef.current?.dataset.station));
+    const own = model.ownSpot;
+    move(riderRef.current, own && camera.project(own));
     const tip = tipRef.current;
     if (tip?.dataset.station) {
       const over = tip.dataset.over?.split(",").map(Number) as Vec3 | undefined;
@@ -384,6 +390,7 @@ function Model({ root, ...props }: DiagramMapProps & { root: TgpuRoot }) {
     },
     onTurn: learned,
     onZoom: (at) => zoomSpot.zoomedAt(camera.floorAt(at)),
+    onGrab: () => guide?.onFollow(false),
   });
   useEffect(() => {
     if (!hinting || !ready) return;
@@ -420,15 +427,50 @@ function Model({ root, ...props }: DiagramMapProps & { root: TgpuRoot }) {
     ? network.stations.find((s) => s.location.lat === located.nearest.lat && s.location.lng === located.nearest.lng)?.id
     : undefined;
 
+  /** The rider's train on the trip's own track, and how the camera looks at it from behind. */
+  const own = useMemo(() => {
+    const leg = guide && trip?.legs[guide.spot.part];
+    if (!leg) return null;
+    const [from, to] = [leg.stopAt[guide.spot.stop]!, leg.stopAt[guide.spot.stop + 1]!];
+    return { leg: guide.spot.part, distance: from + (to - from) * guide.spot.t };
+  }, [guide, trip]);
+  const behind = (k: number): Pose | null => {
+    const leg = own && trip?.legs[own.leg];
+    if (!leg) return null;
+    const [x, z] = pointAlong(leg.points, own.distance);
+    // At the end of the track there is nothing ahead, so it keeps looking the way it came.
+    const start = Math.max(0, Math.min(own.distance, leg.length - FOLLOW.aheadUnits));
+    const [[ax, az], [bx, bz]] = [pointAlong(leg.points, start), pointAlong(leg.points, start + FOLLOW.aheadUnits)];
+    const free = freeInsets(props.getPadding("rider"), { left: 24, right: 24 });
+    return {
+      x, z, k,
+      yaw: (Math.atan2(ax - bx, az - bz) * 180) / Math.PI,
+      pitch: FOLLOW.pitch,
+      cx: (free.left + camera.width - free.right) / 2,
+      // Below the middle: what is ahead matters more than what is behind.
+      cy: free.top + (camera.height - free.top - free.bottom) * 0.62,
+    };
+  };
+
   const actions = {
     open: () => {
       const instant = calm();
       model.opensAt(subject(LEANING).k);
-      model.show({ trip, focusId, strong }, instant);
+      model.show({ trip, focusId, strong }, instant || guide !== null);
+      // Opened in the middle of a trip, it is already with the rider.
+      const rider = guide?.following ? behind(FOLLOW.k) : null;
+      if (rider) {
+        model.opensAt(rider.k);
+        return camera.set(rider);
+      }
       if (instant) return camera.set(subject(LEANING));
       // It opens as the flat diagram, then leans back.
       camera.set(subject(FLAT));
       camera.moveTo(subject(LEANING), 1700, "in-out");
+    },
+    overview: () => {
+      zoomSpot.toMiddle();
+      camera.moveTo(subject(LEANING), 900);
     },
     show: (follow: boolean) => {
       model.show({ trip, focusId, strong }, calm());
@@ -440,6 +482,18 @@ function Model({ root, ...props }: DiagramMapProps & { root: TgpuRoot }) {
         zoomSpot.toMiddle();
         camera.moveTo(to, 800);
       } else if (!trip && !focusId) model.opensAt(subject(camera.pose, "start").k);
+    },
+    /** Keeps up with the rider. `arriving` when it starts to. */
+    follow: (arriving: boolean) => {
+      const to = behind(arriving ? FOLLOW.k : camera.pose.k);
+      if (!to || (!arriving && camera.moving)) return;
+      const { x, z, yaw, cx, cy } = camera.pose;
+      const turn = Math.abs(((((to.yaw - yaw) % 360) + 540) % 360) - 180);
+      const still = Math.hypot(to.x - x, to.z - z) < FOLLOW.driftUnits && Math.hypot(to.cx - cx, to.cy - cy) < 28;
+      if (!arriving && still && turn < FOLLOW.turnDeg) return;
+      if (arriving) model.opensAt(to.k);
+      zoomSpot.toMiddle();
+      camera.moveTo(to, arriving ? 1100 : 900, arriving ? "in-out" : "out");
     },
     reveal: (id: string) => {
       const p = camera.project(model.stationTop(id));
@@ -474,6 +528,26 @@ function Model({ root, ...props }: DiagramMapProps & { root: TgpuRoot }) {
     const id = selectedId ?? nearestId;
     if (id && openedRef.current) actionsRef.current.reveal(id);
   }, [selectedId, nearestId]);
+
+  // A trip under way: the model's train is the rider's, and the camera rides along.
+  useEffect(() => {
+    if (!ready || !sized) return;
+    model.ride(own);
+    redrawRef.current = true;
+  }, [model, own, ready, sized]);
+  const following = guide?.following ?? false;
+  const wasFollowing = useRef(following);
+  useEffect(() => {
+    if (following && openedRef.current) actionsRef.current.follow(!wasFollowing.current);
+    wasFollowing.current = following;
+  }, [guide, following, ready, sized]);
+  // Back to planning, the whole trip comes back into view.
+  const underWay = guide !== null;
+  const wasUnderWay = useRef(underWay);
+  useEffect(() => {
+    if (wasUnderWay.current && !underWay) actionsRef.current.overview();
+    wasUnderWay.current = underWay;
+  }, [underWay]);
 
   // --- Page ----------------------------------------------------------------------------------
 
@@ -557,6 +631,12 @@ function Model({ root, ...props }: DiagramMapProps & { root: TgpuRoot }) {
         </div>
       </div>
 
+      {guide && !guide.offTrip && (
+        <div ref={riderRef} className="pointer-events-none absolute top-0 left-0">
+          <RiderMarker onFoot={guide.onFoot} sure={guide.sure} raised />
+        </div>
+      )}
+
       {lit && (lit.kind === "station" || hover) && (
         <div
           ref={(el) => {
@@ -577,6 +657,7 @@ function Model({ root, ...props }: DiagramMapProps & { root: TgpuRoot }) {
           "pointer-events-none absolute bottom-[calc(var(--sheet-h,0px)+6.5rem)] left-3 rounded-full bg-ink px-3.5 py-1.5 text-[13px] text-surface shadow-float transition-opacity duration-200 ease-out md:top-[4.25rem] md:right-3 md:bottom-auto md:left-auto",
           // On a phone it would lie over the start of a trip.
           trip && "max-md:hidden",
+          guide && "hidden",
           (!hinting || !ready) && "opacity-0",
         )}
         aria-hidden={!hinting}
@@ -593,14 +674,17 @@ function Model({ root, ...props }: DiagramMapProps & { root: TgpuRoot }) {
         }}
         onShowAll={() => {
           zoomSpot.toMiddle();
+          if (guide) return actionsRef.current.overview();
           camera.moveTo(subject(camera.pose, "all"), 700);
         }}
         onLocate={props.onLocate}
+        guide={guide}
       >
         <ControlButton
           label="Turn the model"
           onClick={() => {
             learned();
+            guide?.onFollow(false);
             camera.moveTo({ ...camera.pose, yaw: camera.pose.yaw + 45 }, 600);
           }}
         >
@@ -629,7 +713,7 @@ function Model({ root, ...props }: DiagramMapProps & { root: TgpuRoot }) {
         >
           <Landmark className="size-[1.125rem]" />
         </ControlButton>
-        {trip?.legs.some((l) => l.lineId !== null) && (
+        {!guide && trip?.legs.some((l) => l.lineId !== null) && (
           <ControlButton label="Run the train again" onClick={() => model.runTrain()}>
             <TrainFront className="size-[1.125rem]" />
           </ControlButton>

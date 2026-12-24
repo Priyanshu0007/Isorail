@@ -148,8 +148,29 @@ export interface SchematicLeg {
   stationIds: string[];
   color: string;
   points: Pt[];
+  /** How far along `points` each of its stations is. */
+  stopAt: number[];
   length: number;
 }
+
+const lengthOf = (points: Pt[]) => points.slice(1).reduce((sum, p, i) => sum + dist(points[i]!, p), 0);
+
+/** The first `distance` of a path, or all of it when it is shorter. */
+export function pathUpTo(points: Pt[], distance: number): Pt[] {
+  let left = Math.max(0, distance);
+  const passed: Pt[] = [points[0]!];
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1]!, points[i]!];
+    const length = dist(a, b);
+    if (left <= length && length > 0) return [...passed, lerp(a, b, left / length)];
+    passed.push(b);
+    left -= length;
+  }
+  return passed;
+}
+
+/** The point some way along a path, held at its ends. */
+export const pointAlong = (points: Pt[], distance: number): Pt => pathUpTo(points, distance).at(-1)!;
 
 /** The track between two stations of a line, in travel order, or null if it isn't on the line. */
 function trackBetween(line: SchematicLine, a: string, b: string): Pt[] | null {
@@ -168,13 +189,14 @@ export function schematicLegs(schematic: Schematic, journey: Journey): Schematic
     const sections = leg.stationIds
       .slice(1)
       .map((id, i) => (line ? trackBetween(line, leg.stationIds[i]!, id) : null));
-    const points = sections.every((s) => s !== null)
-      ? sections.flatMap((s, i) => (i === 0 ? s : s.slice(1)))
+    const tracked = sections.every((s) => s !== null)
+      ? sections
       : // A walk has no track, and a live planner can report one leg across a line and its branch: join the stations.
-        leg.stationIds.flatMap((id) => schematic.stations.get(id)?.at.slice(0, 1) ?? []);
-    const length = points.slice(1).reduce((sum, p, i) => sum + dist(points[i]!, p), 0);
+        leg.stationIds.slice(1).map((id, i) => [leg.stationIds[i]!, id].map((s) => schematic.stations.get(s)!.at[0]!));
+    const points = tracked.flatMap((s, i) => (i === 0 ? s : s.slice(1)));
+    const stopAt = tracked.reduce((at, s) => [...at, at.at(-1)! + lengthOf(s)], [0]);
     const lineId = leg.kind === "ride" ? leg.lineId : null;
-    return { lineId, stationIds: leg.stationIds, color: line?.color ?? "currentColor", points, length };
+    return { lineId, stationIds: leg.stationIds, color: line?.color ?? "currentColor", points, stopAt, length: stopAt.at(-1)! };
   });
 }
 

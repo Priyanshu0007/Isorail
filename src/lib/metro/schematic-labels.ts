@@ -1,5 +1,6 @@
 // Places station names around the diagram: most important first, on whichever side
 // covers the least track, and never over another name.
+import { shortName } from "../format";
 import type { Pt, Schematic, SchematicLeg } from "./schematic";
 
 export interface View {
@@ -48,7 +49,7 @@ const SIDES: { dx: -1 | 0 | 1; dy: -1 | 0 | 1; cost: number }[] = [
 
 /** The ways a name can be set: on one line, or broken into the two most even halves. */
 export function nameLines(name: string): string[][] {
-  const words = name.replace(/ \([^)]{7,}\)$/, "").split(" ");
+  const words = shortName(name).split(" ");
   const whole = words.join(" ");
   if (words.length === 1) return [[whole]];
   let best: string[] | null = null;

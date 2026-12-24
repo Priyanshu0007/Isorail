@@ -114,7 +114,7 @@ export function addMetroLayers(map: MapLibreMap) {
   for (const id of ["net-lines", "net-walks", "net-stations", "net-badges"]) {
     if (!map.getSource(id)) map.addSource(id, { type: "geojson", data: emptyFC(), promoteId: "id" });
   }
-  for (const id of ["route-legs", "route-walks", "route-stops"]) {
+  for (const id of ["route-legs", "route-walks", "route-ridden", "route-stops"]) {
     if (!map.getSource(id)) map.addSource(id, { type: "geojson", data: emptyFC() });
   }
 
@@ -244,6 +244,14 @@ export function addMetroLayers(map: MapLibreMap) {
     paint: { "line-color": ["get", "color"], "line-width": byZoom(9, 5, 13, 8.5, 16, 12) },
   });
   dots("route-walk", "route-walks", ink);
+  // On a trip under way, the track behind the rider steps back.
+  map.addLayer({
+    id: "route-ridden",
+    type: "line",
+    source: "route-ridden",
+    layout: round,
+    paint: { "line-color": surface, "line-opacity": 0.68, "line-width": byZoom(9, 6, 13, 9.5, 16, 13) },
+  });
   map.addLayer({
     id: ROUTE_STOP,
     type: "circle",

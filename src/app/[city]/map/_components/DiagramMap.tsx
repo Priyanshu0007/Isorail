@@ -6,12 +6,13 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   areaOf, badgeSpots, freeInsets, isSmall, namesStops, nameStations, nearestLine, nearestStation, strongStations, strokeAt, TEXT_PX,
 } from "@/app/[city]/map/_lib/diagram";
+import type { Guide } from "@/app/[city]/map/_lib/nav/guide";
 import { usePanZoom } from "@/app/[city]/map/_lib/use-pan-zoom";
 import { LineBadge } from "@/components/LineBadge";
 import { faded, SchematicStops, TripLegs, WalkLinks } from "@/components/SchematicTrack";
 import { cx } from "@/lib/cx";
 import { routeKey } from "@/lib/metro/journey-parts";
-import { buildSchematic, pathOf, schematicLegs, type Pt, type Schematic } from "@/lib/metro/schematic";
+import { buildSchematic, pathOf, pathUpTo, schematicLegs, type Pt, type Schematic } from "@/lib/metro/schematic";
 import type { Label } from "@/lib/metro/schematic-labels";
 import type { Journey, NetworkResponse } from "@/lib/metro/types";
 import { useTextMeasurer } from "@/lib/text-measurer";
@@ -20,6 +21,7 @@ import { MapControls } from "./MapControls";
 import { EndMarker, StartMarker } from "./MapMarkers";
 import { MapTooltip, type MapTarget } from "./MapTooltip";
 import type { Located } from "./MetroMap";
+import { RiderMarker } from "./RiderMarker";
 
 export interface DiagramMapProps {
   network: NetworkResponse;
@@ -30,7 +32,9 @@ export interface DiagramMapProps {
   focusLineId: string | null;
   highlight: MapTarget | null;
   located: Located | null;
-  getPadding: () => PaddingOptions;
+  guide: Guide | null;
+  /** What the panels cover. The rider's own marker needs less room around it than a trip. */
+  getPadding: (around?: "rider") => PaddingOptions;
   onStationClick: (stationId: string) => void;
   onLineClick: (lineId: string) => void;
   onBackgroundClick: () => void;
@@ -40,12 +44,15 @@ export interface DiagramMapProps {
 }
 
 const GROUND = "var(--diagram)";
+/** How close the camera follows a rider, and how far they may drift from the middle before it moves. */
+const FOLLOW_K = 34;
+const DRIFT_PX = 28;
 
 export const sameTarget = (a: MapTarget | null, b: MapTarget | null) => a?.kind === b?.kind && a?.id === b?.id;
 
 /** The network as a line diagram you can move around in: the street map's other view. */
 export function DiagramMap(props: DiagramMapProps) {
-  const { network, journey, fromId, toId, selectedId, focusLineId, highlight, located } = props;
+  const { network, journey, fromId, toId, selectedId, focusLineId, highlight, located, guide } = props;
   const boxRef = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<{ target: MapTarget; x: number; y: number } | null>(null);
   const measure = useTextMeasurer(boxRef, boxRef);
@@ -71,7 +78,7 @@ export function DiagramMap(props: DiagramMapProps) {
     return lineId ? { kind: "line", id: lineId } : null;
   };
 
-  const { camera, size, frame, zoomBy } = usePanZoom(boxRef, {
+  const { camera, size, frame, zoomBy, isMoving } = usePanZoom(boxRef, {
     bounds,
     minK: 5,
     maxK: 72,
@@ -88,6 +95,7 @@ export function DiagramMap(props: DiagramMapProps) {
         return h && sameTarget(h.target, target) && target.kind === "station" ? h : { target, ...at };
       });
     },
+    onGrab: () => guide?.onFollow(false),
   });
 
   // --- Camera ------------------------------------------------------------------
@@ -126,9 +134,27 @@ export function DiagramMap(props: DiagramMapProps) {
       y < size.height - free.bottom + margin;
     if (!visible) frame({ x1: at[0], x2: at[0], y1: at[1], y2: at[1] }, free, Math.max(camera.k, 24));
   };
-  const cameraRef = useRef({ show, reveal });
+  // The track behind the rider ends where they are.
+  const ridden = useMemo(() => {
+    if (!guide || !legs) return null;
+    const { part, stop, t } = guide.spot;
+    const leg = legs[part]!;
+    const [from, to] = [leg.stopAt[stop]!, leg.stopAt[stop + 1]!];
+    return [...legs.slice(0, part).map((l) => l.points), pathUpTo(leg.points, from + (to - from) * t)];
+  }, [guide, legs]);
+  const riderAt = ridden?.at(-1)?.at(-1);
+  /** Keeps the rider in the middle of what the panels leave free. `arriving` when it starts to. */
+  const follow = (arriving: boolean, ms?: number) => {
+    if (!riderAt || !camera || !size) return;
+    const free = freeInsets(props.getPadding("rider"), { left: 24, right: 24 });
+    const [x, y] = riderAt;
+    const [cx, cy] = [(free.left + size.width - free.right) / 2, (free.top + size.height - free.bottom) / 2];
+    if (!arriving && (isMoving() || Math.hypot(x * camera.k + camera.x - cx, y * camera.k + camera.y - cy) < DRIFT_PX)) return;
+    frame({ x1: x, x2: x, y1: y, y2: y }, free, arriving ? FOLLOW_K : camera.k, ms ?? (arriving ? 900 : 700));
+  };
+  const cameraRef = useRef({ show, reveal, follow });
   useEffect(() => {
-    cameraRef.current = { show, reveal };
+    cameraRef.current = { show, reveal, follow };
   });
 
   const sized = size !== null;
@@ -138,6 +164,25 @@ export function DiagramMap(props: DiagramMapProps) {
     cameraRef.current.show(openedRef.current ? "trip" : "open", openedRef.current ? undefined : 0);
     openedRef.current = true;
   }, [sized, legs]);
+  const following = guide?.following ?? false;
+  const placed = camera !== null;
+  const openedUnderWay = useRef(following);
+  useEffect(() => {
+    if (!following || !placed) return;
+    // Opened in the middle of a trip, it is already with the rider.
+    cameraRef.current.follow(true, openedUnderWay.current ? 0 : undefined);
+    openedUnderWay.current = false;
+  }, [following, placed]);
+  useEffect(() => {
+    if (following) cameraRef.current.follow(false);
+  }, [guide, following]);
+  // Back to planning, the whole trip comes back into view.
+  const underWay = guide !== null;
+  const wasUnderWay = useRef(underWay);
+  useEffect(() => {
+    if (wasUnderWay.current && !underWay) cameraRef.current.show("trip");
+    wasUnderWay.current = underWay;
+  }, [underWay]);
   useEffect(() => {
     if (openedRef.current && focusLineId) cameraRef.current.show("line");
   }, [focusLineId]);
@@ -226,6 +271,16 @@ export function DiagramMap(props: DiagramMapProps) {
               />
               <WalkLinks schematic={schematic} stroke={stroke} ground={GROUND} />
               {legs && <TripLegs key={routeKey(journey!)} legs={legs} stroke={stroke * 1.15} />}
+              {ridden && (
+                <path
+                  d={ridden.map(pathOf).join("")}
+                  fill="none"
+                  strokeLinejoin="round"
+                  strokeWidth={stroke * 1.25}
+                  className="stroke-diagram"
+                  strokeOpacity={0.68}
+                />
+              )}
               <SchematicStops schematic={schematic} strong={strong} stroke={stroke} ground={GROUND} />
             </g>
 
@@ -253,6 +308,15 @@ export function DiagramMap(props: DiagramMapProps) {
             {start && <StartMarker transform={`translate(${start.x} ${start.y})`} />}
             {end && <EndMarker transform={`translate(${end.x} ${end.y})`} />}
           </svg>
+        )}
+
+        {camera && guide && !guide.offTrip && riderAt && (
+          <div
+            className="pointer-events-none absolute top-0 left-0 z-1"
+            style={{ transform: `translate(${riderAt[0] * camera.k + camera.x}px, ${riderAt[1] * camera.k + camera.y}px)` }}
+          >
+            <RiderMarker onFoot={guide.onFoot} sure={guide.sure} />
+          </div>
         )}
 
         {camera && (
@@ -291,8 +355,9 @@ export function DiagramMap(props: DiagramMapProps) {
 
       <MapControls
         onZoom={(step) => zoomBy(step === 1 ? 1.5 : 1 / 1.5)}
-        onShowAll={() => showAll()}
+        onShowAll={() => (guide ? show("trip") : showAll())}
         onLocate={props.onLocate}
+        guide={guide}
       />
     </div>
   );
